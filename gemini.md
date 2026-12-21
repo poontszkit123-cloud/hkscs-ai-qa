@@ -148,3 +148,16 @@ hkscs-ai-qa/
 1. 協助使用者執行 `npx wrangler login`、`npx wrangler secret put GEMINI_API_KEY` 與 `npx wrangler deploy`，取得正式公開網址並於線上再測一次。
 2. 確認 `.gitignore` 已排除 `.env` 與 `.dev.vars`（絕不可把 API Key 推上 GitHub）。
 3. 指導使用者推送到 GitHub、在 GitHub Secrets 設定 `GEMINI_API_KEY`，並在確認無誤後由使用者決定何時執行 `node sync/sync.mjs --all`（或在 GitHub Actions 手動觸發全站 2,090 篇同步）。
+
+## 跨裝置交接工作流
+- 當我輸入「收工交接」時：
+  1. 在專案根目錄建立或更新 HANDOVER.md，簡潔記錄：本次改動與涉及檔案、目前運作／部署狀態、待解決問題、下一步 1 至 3 項優先任務，以及有無新增環境變數。
+  2. 執行 git status 確認沒有包含 .env、.dev.vars 或任何金鑰檔。
+  3. 先 git add 並以清晰訊息 commit 本地變更，再執行 git pull --rebase origin main（以整合 GitHub Actions 每日自動更新的 sync/sync-state.json），確認無衝突後 git push origin main。
+  4. 回報最新 commit hash 與推送結果。
+
+- 當我輸入「開工接手」時：
+  1. 先執行 git status 檢查本機是否有未提交改動（若有先停下詢問我），乾淨後執行 git pull origin main。
+  2. 檢查根目錄 package.json 與 worker/package.json 是否有更新，按需要自動安裝缺少的依賴套件。
+  3. 閱讀 gemini.md 與 HANDOVER.md，用 5 點以內向我簡報最新進度、是否需要補填環境變數，以及建議先執行的下一步。
+
