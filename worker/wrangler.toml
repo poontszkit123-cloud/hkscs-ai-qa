@@ -1,0 +1,15 @@
+name = "hkscs-ai-qa"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+# 完成階段一同步後，將取得的 fileSearchStores/xxx 填入此處
+FILE_SEARCH_STORE_NAME = "fileSearchStores/hkscsknowledgebase-k2ih8zz1xtvg"
+# 預設使用最省錢且支援 File Search 的模型（gemini-2.5-flash-lite 已對新用戶停用，改用 gemini-3.5-flash-lite）
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+# 主模型遇短暫 503 高負載時的自動備援模型
+GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite"
+# 日後正式嵌入官網時，可收窄為 "https://blog.scs.org.hk,https://www.scs.org.hk"
+ALLOWED_ORIGINS = "*"
+# 單一 IP 每小時最高提問次數
+RATE_LIMIT_PER_HOUR = "25"

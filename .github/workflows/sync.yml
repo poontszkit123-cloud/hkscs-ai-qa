@@ -1,0 +1,60 @@
+name: Sync HKSCS Knowledge Base
+
+on:
+  schedule:
+    # 每日 UTC 19:00 = 香港時間（UTC+8）凌晨 03:00 自動增量同步
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: '限制同步最新文章篇數（留空則執行 --all 全站增量同步）'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hkscs-knowledge-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run incremental sync
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FILE_SEARCH_STORE_DISPLAY_NAME: hkscs-knowledge-base
+        run: |
+          if [ -n "${{ inputs.limit }}" ]; then
+            node sync/sync.mjs --limit "${{ inputs.limit }}"
+          else
+            node sync/sync.mjs --all
+          fi
+
+      - name: Commit updated sync-state.json
+        run: |
+          if [ -n "$(git status --porcelain sync/sync-state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add sync/sync-state.json
+            git commit -m "chore(sync): update sync-state.json [skip ci]"
+            git push
+          else
+            echo "sync-state.json 無變更，略過提交。"
+          fi

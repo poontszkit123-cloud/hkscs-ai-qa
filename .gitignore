@@ -1,0 +1,31 @@
+# 環境變數與機密檔案（絕不可提交到 Git）
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+
+# 相依套件與虛擬環境
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+
+# 建置產物、平台設定與大型快取
+.next/
+dist/
+.vercel/
+.wrangler/
+.cache/
+sync/.tmp/
+*.log
+npm-debug.log*
+
+# 作業系統雜訊檔
+.DS_Store
+Thumbs.db

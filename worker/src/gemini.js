@@ -1,0 +1,308 @@
+import { SAFETY_SETTINGS, SYSTEM_INSTRUCTION } from './prompt.js';
+
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+function normalizeUrl(rawUrl) {
+  if (!rawUrl) return '';
+  const cleaned = String(rawUrl)
+    .trim()
+    .replace(/[)>,.;。，、！？]+$/g, '');
+  if (!/^https?:\/\//i.test(cleaned)) return '';
+  return cleaned;
+}
+
+function dedupeUrlKey(rawUrl) {
+  let u = String(rawUrl || '').trim();
+  try {
+    u = decodeURI(u);
+  } catch {
+    // keep raw
+  }
+  return u.replace(/\/+$/, '').toLowerCase();
+}
+
+/**
+ * 從單一 retrievedContext 區塊還原文章標題、原文連結與類型
+ */
+function parseRetrievedContext(ctx) {
+  const displayName = String(ctx?.title || '').trim();
+  const text = String(ctx?.text || '');
+  const uri = normalizeUrl(ctx?.uri);
+
+  let title = '';
+  let url = '';
+  let docType = 'article';
+
+  // 1. 優先從 displayName 解析乾淨標題與備援網址（格式：post-<ID> | <標題> | <URL>）
+  if (displayName) {
+    const parts = displayName.split(' | ').map((s) => s.trim());
+    const first = parts[0] || '';
+
+    const postMatch = first.match(/^post-(\d+)$/i);
+    const pageMatch = first.match(/^page-(\d+)$/i);
+
+    if (postMatch) {
+      docType = 'post';
+      if (parts[1]) title = parts[1];
+      if (parts[2] && /^https?:\/\//i.test(parts[2])) {
+        url = normalizeUrl(parts[2]);
+      } else {
+        url = `https://blog.scs.org.hk/?p=${postMatch[1]}`;
+      }
+    } else if (pageMatch) {
+      docType = 'page';
+      if (parts[1]) title = parts[1];
+      if (parts[2] && /^https?:\/\//i.test(parts[2])) {
+        url = normalizeUrl(parts[2]);
+      } else {
+        url = `https://blog.scs.org.hk/?page_id=${pageMatch[1]}`;
+      }
+    } else if (first.toLowerCase() === 'custom') {
+      docType = 'custom';
+      if (parts[1]) title = parts[1];
+    } else {
+      title = displayName;
+    }
+  }
+
+  // 2. 若內文標頭包含原文網址，以該標準網址優先（避免截斷或改用短網址）
+  const urlFromText = text.match(/原文網址[：:]\s*(https?:\/\/[^\s\n]+)/i);
+  if (urlFromText?.[1]) {
+    url = normalizeUrl(urlFromText[1]);
+  }
+
+  // 3. 若 displayName 未提供標題，才從內文 Markdown 標頭擷取（注意 File Search 可能將換行壓平成空白）
+  if (!title) {
+    const headingFromText = text.match(/^#\s+(.+?)(?=\s+-\s*類型[：:]|\r?\n|$)/);
+    if (headingFromText?.[1]) {
+      title = headingFromText[1].trim().slice(0, 100);
+    }
+  }
+
+  if (!url && uri) {
+    url = uri;
+  }
+
+  if (!title && url) {
+    title = url;
+  }
+
+  if (!title) return null;
+
+  return {
+    title,
+    url: url || null,
+    type: docType,
+  };
+}
+
+/**
+ * 解析 Gemini 回應中的 groundingChunks，去重後回傳參考出處清單
+ */
+function extractSources(candidate) {
+  const chunks = candidate?.groundingMetadata?.groundingChunks;
+  if (!Array.isArray(chunks) || chunks.length === 0) {
+    return [];
+  }
+
+  const seen = new Map();
+
+  for (const chunk of chunks) {
+    const ctx = chunk?.retrievedContext;
+    if (!ctx) continue;
+
+    const parsed = parseRetrievedContext(ctx);
+    if (!parsed) continue;
+
+    const dedupeKey = parsed.url
+      ? dedupeUrlKey(parsed.url)
+      : `title:${parsed.title.toLowerCase()}`;
+
+    if (!seen.has(dedupeKey)) {
+      seen.set(dedupeKey, parsed);
+    } else if (parsed.url && !seen.get(dedupeKey).url) {
+      seen.set(dedupeKey, parsed);
+    }
+  }
+
+  return Array.from(seen.values());
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function callGenerateContentWithRetry({ apiKey, model, payload, maxRetries = 2 }) {
+  const endpoint = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent`;
+  let lastError = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    if (attempt > 0) {
+      await sleep(1200 * attempt);
+    }
+
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (response.ok) {
+      return { data, usedModel: model };
+    }
+
+    const apiMessage = data?.error?.message || `HTTP ${response.status}`;
+    const err = new Error(`Gemini API 呼叫失敗：${apiMessage}`);
+    err.status = response.status;
+    err.details = data?.error || data;
+    lastError = err;
+
+    // 僅針對暫時性高負載或限流重試
+    if (![429, 500, 502, 503, 504].includes(response.status)) {
+      throw err;
+    }
+  }
+
+  throw lastError;
+}
+
+/**
+ * 透過 fetch() 呼叫 Gemini REST API + File Search Tool
+ */
+export async function queryGeminiFileSearch({
+  apiKey,
+  model,
+  fallbackModel = '',
+  storeName,
+  message,
+  history = [],
+}) {
+  if (!apiKey) {
+    throw new Error('伺服器尚未設定 GEMINI_API_KEY。');
+  }
+  if (!storeName) {
+    throw new Error('伺服器尚未設定 FILE_SEARCH_STORE_NAME，請先完成知識庫同步並更新設定。');
+  }
+
+  const contents = [];
+
+  for (const turn of history) {
+    if (!turn || typeof turn.text !== 'string') continue;
+    const role = turn.role === 'model' ? 'model' : 'user';
+    const text = turn.text.trim();
+    if (!text) continue;
+    contents.push({
+      role,
+      parts: [{ text: text.slice(0, 2000) }],
+    });
+  }
+
+  contents.push({
+    role: 'user',
+    parts: [{ text: message }],
+  });
+
+  const payload = {
+    systemInstruction: {
+      parts: [{ text: SYSTEM_INSTRUCTION }],
+    },
+    contents,
+    tools: [
+      {
+        fileSearch: {
+          fileSearchStoreNames: [storeName],
+        },
+      },
+    ],
+    safetySettings: SAFETY_SETTINGS,
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 2048,
+    },
+  };
+
+  let data;
+  let usedModel = model;
+  try {
+    ({ data, usedModel } = await callGenerateContentWithRetry({
+      apiKey,
+      model,
+      payload,
+      maxRetries: 2,
+    }));
+  } catch (primaryErr) {
+    const canFallback =
+      fallbackModel &&
+      fallbackModel !== model &&
+      [429, 500, 502, 503, 504].includes(Number(primaryErr?.status));
+
+    if (!canFallback) {
+      throw primaryErr;
+    }
+
+    ({ data, usedModel } = await callGenerateContentWithRetry({
+      apiKey,
+      model: fallbackModel,
+      payload,
+      maxRetries: 1,
+    }));
+  }
+
+  const blockReason = data?.promptFeedback?.blockReason;
+  if (blockReason) {
+    return {
+      answer:
+        '很抱歉，你的提問觸發了模型的安全限制，系統未能處理此問題。如你正在查詢香港性文化學會的性教育或學術資料，請嘗試以較客觀、中性或學術的字眼重新發問，或直接聯絡學會（info@scs.org.hk／WhatsApp 5200 1161）。',
+      sources: [],
+      model: usedModel,
+      finishReason: `BLOCKED:${blockReason}`,
+      blocked: true,
+    };
+  }
+
+  const candidate = data?.candidates?.[0];
+  const finishReason = candidate?.finishReason || 'UNKNOWN';
+  const parts = candidate?.content?.parts || [];
+  const answerText = parts
+    .filter((p) => typeof p?.text === 'string' && !p.thought)
+    .map((p) => p.text)
+    .join('')
+    .trim();
+
+  if (!answerText) {
+    if (finishReason === 'SAFETY' || finishReason === 'PROHIBITED_CONTENT') {
+      return {
+        answer:
+          '很抱歉，此回覆未能通過安全過濾。請嘗試改用較客觀或學術的字眼提問，或直接瀏覽香港性文化學會網站（https://blog.scs.org.hk/）及聯絡同工（info@scs.org.hk／WhatsApp 5200 1161）。',
+        sources: [],
+        model: usedModel,
+        finishReason,
+        blocked: true,
+      };
+    }
+
+    return {
+      answer:
+        '學會資料庫暫未收錄這方面的直接文章，或系統暫時未能整理回覆。建議你直接聯絡香港性文化學會（電郵：info@scs.org.hk／WhatsApp：5200 1161）查詢。',
+      sources: [],
+      model: usedModel,
+      finishReason,
+      blocked: false,
+    };
+  }
+
+  const sources = extractSources(candidate);
+
+  return {
+    answer: answerText,
+    sources,
+    model: usedModel,
+    finishReason,
+    blocked: false,
+  };
+}

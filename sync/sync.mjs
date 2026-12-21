@@ -1,0 +1,763 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GoogleGenAI } from '@google/genai';
+import { buildDocumentMarkdown, decodeHtmlEntities, formatDateYMD } from './html-to-md.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+const STATE_FILE = path.join(__dirname, 'sync-state.json');
+const TMP_DIR = path.join(__dirname, '.tmp');
+const CUSTOM_DOCS_DIR = path.join(ROOT_DIR, 'custom_docs');
+
+const WPCOM_SITE = 'blog.scs.org.hk';
+const WPCOM_API_BASE = `https://public-api.wordpress.com/rest/v1.1/sites/${WPCOM_SITE}/posts/`;
+const WP_FALLBACK_BASE = 'https://blog.scs.org.hk/wp-json/wp/v2';
+
+const DEFAULT_STORE_DISPLAY_NAME = process.env.FILE_SEARCH_STORE_DISPLAY_NAME || 'hkscs-knowledge-base';
+const DEFAULT_CONCURRENCY = 4;
+const CHECKPOINT_INTERVAL = 20;
+
+const SUPPORTED_CUSTOM_EXTS = new Map([
+  ['.pdf', 'application/pdf'],
+  ['.md', 'text/markdown'],
+  ['.txt', 'text/plain'],
+]);
+
+function parseArgs(argv) {
+  const opts = {
+    mode: 'limit', // 'limit' | 'all' | 'pages-only'
+    limit: 20,
+    concurrency: DEFAULT_CONCURRENCY,
+    force: false,
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--all') {
+      opts.mode = 'all';
+      opts.limit = Infinity;
+    } else if (arg === '--pages-only') {
+      opts.mode = 'pages-only';
+      opts.limit = 0;
+    } else if (arg === '--limit') {
+      const val = Number(argv[i + 1]);
+      if (!Number.isFinite(val) || val < 0) {
+        throw new Error('--limit 需要正整數，例如：node sync/sync.mjs --limit 20');
+      }
+      opts.mode = 'limit';
+      opts.limit = Math.floor(val);
+      i += 1;
+    } else if (arg.startsWith('--limit=')) {
+      const val = Number(arg.split('=')[1]);
+      if (!Number.isFinite(val) || val < 0) {
+        throw new Error('--limit 需要正整數，例如：--limit=20');
+      }
+      opts.mode = 'limit';
+      opts.limit = Math.floor(val);
+    } else if (arg === '--concurrency') {
+      const val = Number(argv[i + 1]);
+      if (Number.isFinite(val) && val >= 1 && val <= 5) {
+        opts.concurrency = Math.floor(val);
+      }
+      i += 1;
+    } else if (arg === '--force') {
+      opts.force = true;
+    }
+  }
+
+  return opts;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableError(err) {
+  const status = err?.status || err?.code || err?.response?.status;
+  if ([429, 500, 502, 503, 504].includes(Number(status))) return true;
+  const msg = String(err?.message || err || '');
+  return /\b(429|500|502|503|504|RESOURCE_EXHAUSTED|UNAVAILABLE|DEADLINE_EXCEEDED|ECONNRESET|ETIMEDOUT|fetch failed)\b/i.test(
+    msg
+  );
+}
+
+/**
+ * 指數退避重試（最多重試 4 次：2s -> 4s -> 8s -> 16s）
+ */
+async function withRetry(fn, label, maxRetries = 4) {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (err) {
+      attempt += 1;
+      if (attempt > maxRetries || !isRetryableError(err)) {
+        throw err;
+      }
+      const delayMs = 2000 * 2 ** (attempt - 1);
+      console.warn(
+        `[重試 ${attempt}/${maxRetries}] ${label} 遇到暫時性錯誤（${err?.message || err}），${delayMs / 1000} 秒後重試...`
+      );
+      await sleep(delayMs);
+    }
+  }
+}
+
+async function loadState() {
+  try {
+    const raw = await fs.readFile(STATE_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      storeName: parsed.storeName || '',
+      storeDisplayName: parsed.storeDisplayName || DEFAULT_STORE_DISPLAY_NAME,
+      lastSyncAt: parsed.lastSyncAt || null,
+      posts: parsed.posts || {},
+      pages: parsed.pages || {},
+      customDocs: parsed.customDocs || {},
+    };
+  } catch {
+    return {
+      storeName: '',
+      storeDisplayName: DEFAULT_STORE_DISPLAY_NAME,
+      lastSyncAt: null,
+      posts: {},
+      pages: {},
+      customDocs: {},
+    };
+  }
+}
+
+async function saveState(state) {
+  state.lastSyncAt = new Date().toISOString();
+  const content = `${JSON.stringify(state, null, 2)}\n`;
+  await fs.writeFile(STATE_FILE, content, 'utf8');
+}
+
+async function fetchJson(url) {
+  return withRetry(async () => {
+    const res = await fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'HKSCS-AI-QA-Sync/1.0',
+      },
+    });
+    if (!res.ok) {
+      const err = new Error(`HTTP ${res.status} ${res.statusText} (${url})`);
+      err.status = res.status;
+      throw err;
+    }
+    return res.json();
+  }, `抓取 ${url}`);
+}
+
+/**
+ * 透過 WordPress.com Public API v1.1 抓取文章或靜態頁面
+ */
+async function fetchFromWpCom({ type = 'post', limit = Infinity }) {
+  const items = [];
+  let pageHandle = null;
+  let totalFound = null;
+
+  while (items.length < limit) {
+    const remaining = Number.isFinite(limit) ? limit - items.length : 100;
+    const number = Math.min(100, Math.max(1, remaining));
+    const params = new URLSearchParams({
+      number: String(number),
+      status: 'publish',
+    });
+    if (type !== 'post') {
+      params.set('type', type);
+    }
+    if (pageHandle) {
+      params.set('page_handle', pageHandle);
+    }
+
+    const url = `${WPCOM_API_BASE}?${params.toString()}`;
+    const data = await fetchJson(url);
+
+    if (totalFound === null && typeof data.found === 'number') {
+      totalFound = data.found;
+    }
+
+    const batch = Array.isArray(data.posts) ? data.posts : [];
+    if (batch.length === 0) break;
+
+    for (const p of batch) {
+      const categories = p.categories
+        ? Object.values(p.categories)
+            .map((cat) => (typeof cat === 'string' ? cat : cat?.name || ''))
+            .filter(Boolean)
+        : [];
+      items.push({
+        id: String(p.ID),
+        type,
+        title: decodeHtmlEntities(p.title),
+        date: p.date || '',
+        modified: p.modified || p.date || '',
+        url: p.URL || `https://${WPCOM_SITE}/?p=${p.ID}`,
+        categories,
+        contentHtml: p.content || '',
+      });
+      if (items.length >= limit) break;
+    }
+
+    console.log(
+      `  已讀取 ${type === 'page' ? '靜態頁面' : '文章'}：${items.length}${
+        totalFound !== null ? ` / 站內總計 ${totalFound}` : ''
+      }`
+    );
+
+    const nextPage = data.meta?.next_page;
+    if (!nextPage || items.length >= limit) break;
+    pageHandle = nextPage;
+  }
+
+  return items;
+}
+
+/**
+ * 備援：透過原站 WP REST API v2 抓取
+ */
+async function fetchFromWpV2Fallback({ type = 'post', limit = Infinity }) {
+  const endpoint = type === 'page' ? 'pages' : 'posts';
+  const items = [];
+  let page = 1;
+
+  // 先建立分類 ID -> 名稱對照表（僅文章需要）
+  const categoryMap = new Map();
+  if (type === 'post') {
+    try {
+      const cats = await fetchJson(`${WP_FALLBACK_BASE}/categories?per_page=100`);
+      if (Array.isArray(cats)) {
+        for (const c of cats) {
+          categoryMap.set(c.id, decodeHtmlEntities(c.name));
+        }
+      }
+    } catch {
+      // 略過分類表失敗
+    }
+  }
+
+  while (items.length < limit) {
+    const remaining = Number.isFinite(limit) ? limit - items.length : 100;
+    const perPage = Math.min(100, Math.max(1, remaining));
+    const url = `${WP_FALLBACK_BASE}/${endpoint}?per_page=${perPage}&page=${page}&status=publish`;
+
+    let batch;
+    try {
+      batch = await fetchJson(url);
+    } catch (err) {
+      if (Number(err?.status) === 400) break; // 超出最後一頁
+      throw err;
+    }
+
+    if (!Array.isArray(batch) || batch.length === 0) break;
+
+    for (const p of batch) {
+      const categories = Array.isArray(p.categories)
+        ? p.categories.map((cid) => categoryMap.get(cid)).filter(Boolean)
+        : [];
+      items.push({
+        id: String(p.id),
+        type,
+        title: decodeHtmlEntities(p.title?.rendered || ''),
+        date: p.date || '',
+        modified: p.modified || p.date || '',
+        url: p.link || `https://${WPCOM_SITE}/?p=${p.id}`,
+        categories,
+        contentHtml: p.content?.rendered || '',
+      });
+      if (items.length >= limit) break;
+    }
+
+    if (batch.length < perPage) break;
+    page += 1;
+  }
+
+  return items;
+}
+
+async function fetchWordPressItems({ type, limit }) {
+  try {
+    return await fetchFromWpCom({ type, limit });
+  } catch (err) {
+    console.warn(`WordPress.com Public API 存取失敗（${err.message}），切換至備援 API...`);
+    return fetchFromWpV2Fallback({ type, limit });
+  }
+}
+
+/**
+ * 尋找或建立 File Search Store
+ */
+async function ensureFileSearchStore(ai, state, displayName) {
+  // 1. 若 state 已記錄 storeName，先驗證是否仍存在
+  if (state.storeName) {
+    try {
+      const existing = await withRetry(
+        () => ai.fileSearchStores.get({ name: state.storeName }),
+        '檢查現有 File Search Store'
+      );
+      if (existing?.name) {
+        console.log(`沿用現有 File Search Store：${existing.name}（${existing.displayName || displayName}）`);
+        return existing.name;
+      }
+    } catch {
+      console.warn(`原本記錄的 Store（${state.storeName}）無法存取，改以名稱搜尋...`);
+    }
+  }
+
+  // 2. 列出帳號下所有 Store 尋找同名者
+  const pager = await withRetry(
+    () => ai.fileSearchStores.list({ config: { pageSize: 20 } }),
+    '列出 File Search Stores'
+  );
+  for await (const store of pager) {
+    if (store.displayName === displayName) {
+      console.log(`找到現有 File Search Store：${store.name}（${store.displayName}）`);
+      state.storeName = store.name;
+      state.storeDisplayName = displayName;
+      return store.name;
+    }
+  }
+
+  // 3. 若不存在則新建
+  const created = await withRetry(
+    () => ai.fileSearchStores.create({ config: { displayName } }),
+    '建立 File Search Store'
+  );
+  console.log(`已建立全新 File Search Store：${created.name}（${displayName}）`);
+  state.storeName = created.name;
+  state.storeDisplayName = displayName;
+  return created.name;
+}
+
+/**
+ * 依 UTF-8 位元組上限安全截斷字串（避免中文 3 bytes 超過 Gemini API 256 bytes 限制）
+ */
+function truncateUtf8Bytes(str, maxBytes) {
+  const s = String(str || '').trim();
+  if (Buffer.byteLength(s, 'utf8') <= maxBytes) return s;
+  const ellipsis = '…';
+  const ellipsisBytes = Buffer.byteLength(ellipsis, 'utf8');
+  const budget = Math.max(0, maxBytes - ellipsisBytes);
+
+  let result = '';
+  let used = 0;
+  for (const ch of s) {
+    const chBytes = Buffer.byteLength(ch, 'utf8');
+    if (used + chBytes > budget) break;
+    result += ch;
+    used += chBytes;
+  }
+  return result + ellipsis;
+}
+
+/**
+ * 組合 displayName，方便 Worker 在任何片段中都能還原文章標題與原文連結
+ */
+function buildDisplayName(item) {
+  const prefix = item.type === 'page' ? `page-${item.id}` : `post-${item.id}`;
+  const cleanTitle = truncateUtf8Bytes((item.title || '無標題').replace(/\|/g, '｜'), 120);
+  let readableUrl = item.url;
+  try {
+    readableUrl = decodeURI(item.url);
+  } catch {
+    readableUrl = item.url;
+  }
+
+  const candidate = `${prefix} | ${cleanTitle} | ${readableUrl}`;
+  if (Buffer.byteLength(candidate, 'utf8') <= 240) {
+    return candidate;
+  }
+
+  const shortUrl =
+    item.type === 'page'
+      ? `https://${WPCOM_SITE}/?page_id=${item.id}`
+      : `https://${WPCOM_SITE}/?p=${item.id}`;
+  return truncateUtf8Bytes(`${prefix} | ${cleanTitle} | ${shortUrl}`, 240);
+}
+
+function buildCustomMetadata(item) {
+  const categories = (item.categories || [])
+    .filter((c) => c && c.toLowerCase() !== 'uncategorized')
+    .join(', ');
+
+  const shortUrl =
+    item.type === 'page'
+      ? `https://${WPCOM_SITE}/?page_id=${item.id}`
+      : `https://${WPCOM_SITE}/?p=${item.id}`;
+  const safeUrl = Buffer.byteLength(String(item.url || ''), 'utf8') <= 240 ? item.url : shortUrl;
+
+  const entries = [
+    { key: 'url', stringValue: truncateUtf8Bytes(safeUrl, 240) },
+    { key: 'title', stringValue: truncateUtf8Bytes(item.title || '無標題', 240) },
+    { key: 'category', stringValue: truncateUtf8Bytes(categories || '一般', 240) },
+    { key: 'date', stringValue: formatDateYMD(item.date) },
+    { key: 'doc_type', stringValue: item.type },
+    { key: 'source_id', stringValue: String(item.id) },
+  ];
+
+  return entries.filter((e) => e.stringValue && e.stringValue.length > 0);
+}
+
+async function deleteDocumentSafely(ai, documentName) {
+  if (!documentName) return;
+  try {
+    await withRetry(
+      () =>
+        ai.fileSearchStores.documents.delete({
+          name: documentName,
+          config: { force: true },
+        }),
+      `刪除舊文件 ${documentName}`
+    );
+  } catch (err) {
+    const status = Number(err?.status || err?.code);
+    if (status === 404 || /NOT_FOUND|404/i.test(String(err?.message || ''))) {
+      return;
+    }
+    console.warn(`刪除舊文件失敗（略過並繼續上傳新版）：${documentName} -> ${err.message}`);
+  }
+}
+
+async function uploadFileAndWait(ai, { filePath, storeName, displayName, mimeType, customMetadata }) {
+  let operation = await withRetry(
+    () =>
+      ai.fileSearchStores.uploadToFileSearchStore({
+        file: filePath,
+        fileSearchStoreName: storeName,
+        config: {
+          displayName,
+          mimeType,
+          customMetadata,
+        },
+      }),
+    `上傳 ${displayName}`
+  );
+
+  let polls = 0;
+  while (!operation.done) {
+    polls += 1;
+    await sleep(polls <= 3 ? 2000 : 3000);
+    operation = await withRetry(
+      () => ai.operations.get({ operation }),
+      `輪詢索引狀態 ${displayName}`
+    );
+    if (polls > 120) {
+      throw new Error(`索引逾時（超過 6 分鐘）：${displayName}`);
+    }
+  }
+
+  if (operation.error) {
+    throw new Error(`索引失敗（${displayName}）：${JSON.stringify(operation.error)}`);
+  }
+
+  const documentName =
+    operation.response?.documentName ||
+    operation.response?.name ||
+    operation.metadata?.documentName ||
+    '';
+
+  return documentName;
+}
+
+/**
+ * 以固定並行上限執行任務，並定期寫入斷點 state
+ */
+async function runPool(tasks, concurrency, workerFn, onCheckpoint) {
+  let cursor = 0;
+  let completed = 0;
+  let succeeded = 0;
+  let failed = 0;
+
+  async function nextWorker() {
+    while (true) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= tasks.length) return;
+
+      const task = tasks[index];
+      try {
+        await workerFn(task, index);
+        succeeded += 1;
+      } catch (err) {
+        failed += 1;
+        console.error(`[失敗] ${task.label}：${err.message}`);
+      } finally {
+        completed += 1;
+        if (completed % CHECKPOINT_INTERVAL === 0) {
+          await onCheckpoint(completed, tasks.length);
+        }
+      }
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, () => nextWorker());
+  await Promise.all(workers);
+
+  return { succeeded, failed };
+}
+
+async function sha256File(filePath) {
+  const buf = await fs.readFile(filePath);
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+async function collectCustomDocs() {
+  try {
+    const entries = await fs.readdir(CUSTOM_DOCS_DIR, { withFileTypes: true });
+    const docs = [];
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      if (entry.name.toLowerCase() === 'readme.txt') continue;
+      const ext = path.extname(entry.name).toLowerCase();
+      if (!SUPPORTED_CUSTOM_EXTS.has(ext)) continue;
+
+      const fullPath = path.join(CUSTOM_DOCS_DIR, entry.name);
+      const sha256 = await sha256File(fullPath);
+      docs.push({
+        fileName: entry.name,
+        fullPath,
+        mimeType: SUPPORTED_CUSTOM_EXTS.get(ext),
+        sha256,
+      });
+    }
+    return docs;
+  } catch {
+    return [];
+  }
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+
+  if (!process.env.GEMINI_API_KEY) {
+    console.error('錯誤：找不到環境變數 GEMINI_API_KEY。');
+    console.error('請先複製 .env.example 為 .env，並填入你的 Gemini API Key 後再執行。');
+    process.exit(1);
+  }
+
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const state = await loadState();
+
+  // Ctrl+C 中斷時盡力保存已同步進度
+  let shuttingDown = false;
+  process.on('SIGINT', async () => {
+    if (shuttingDown) process.exit(130);
+    shuttingDown = true;
+    console.log('\n收到中斷訊號，正在儲存目前同步進度至 sync/sync-state.json...');
+    await saveState(state);
+    process.exit(130);
+  });
+
+  console.log('=== 香港性文化學會（HKSCS）AI 知識庫同步工具 ===');
+  console.log(
+    `執行模式：${
+      opts.mode === 'all'
+        ? '全站同步 (--all)'
+        : opts.mode === 'pages-only'
+          ? '僅靜態頁面與自訂文件 (--pages-only)'
+          : `測試限量同步 (--limit ${opts.limit})`
+    }｜並行數：${opts.concurrency}`
+  );
+
+  // 1. 初始化或取得 File Search Store
+  const storeName = await ensureFileSearchStore(ai, state, DEFAULT_STORE_DISPLAY_NAME);
+  await saveState(state);
+
+  // 2. 抓取網站靜態頁面與文章
+  console.log('\n[步驟 1/4] 抓取機構靜態頁面...');
+  const pages = await fetchWordPressItems({ type: 'page', limit: 100 });
+  console.log(`共取得 ${pages.length} 個靜態頁面。`);
+
+  let posts = [];
+  if (opts.mode !== 'pages-only' && opts.limit > 0) {
+    console.log('\n[步驟 2/4] 抓取網站文章...');
+    posts = await fetchWordPressItems({ type: 'post', limit: opts.limit });
+    console.log(`共取得 ${posts.length} 篇文章。`);
+  } else {
+    console.log('\n[步驟 2/4] 略過文章抓取（pages-only 模式）。');
+  }
+
+  // 3. 掃描 custom_docs/
+  console.log('\n[步驟 3/4] 掃描 custom_docs/ 自訂文件...');
+  const customDocs = await collectCustomDocs();
+  console.log(`找到 ${customDocs.length} 份自訂文件。`);
+
+  // 4. 增量比對，建立待上傳清單
+  const uploadQueue = [];
+
+  for (const page of pages) {
+    const existing = state.pages[page.id];
+    if (opts.force || !existing || existing.modified !== page.modified) {
+      uploadQueue.push({
+        kind: 'page',
+        item: page,
+        existing,
+        label: `頁面 #${page.id}「${page.title}」`,
+      });
+    }
+  }
+
+  for (const post of posts) {
+    const existing = state.posts[post.id];
+    if (opts.force || !existing || existing.modified !== post.modified) {
+      uploadQueue.push({
+        kind: 'post',
+        item: post,
+        existing,
+        label: `文章 #${post.id}「${post.title}」`,
+      });
+    }
+  }
+
+  for (const doc of customDocs) {
+    const existing = state.customDocs[doc.fileName];
+    if (opts.force || !existing || existing.sha256 !== doc.sha256) {
+      uploadQueue.push({
+        kind: 'custom',
+        doc,
+        existing,
+        label: `自訂文件「${doc.fileName}」`,
+      });
+    }
+  }
+
+  // 檢查是否有已被本機移除的 custom_docs 檔案，一併從 Store 清理
+  const localCustomNames = new Set(customDocs.map((d) => d.fileName));
+  for (const [fileName, info] of Object.entries(state.customDocs)) {
+    if (!localCustomNames.has(fileName)) {
+      console.log(`清理已移除的自訂文件：${fileName}`);
+      await deleteDocumentSafely(ai, info.documentName);
+      delete state.customDocs[fileName];
+    }
+  }
+
+  console.log(
+    `\n[步驟 4/4] 增量比對完成：共需上傳／更新 ${uploadQueue.length} 份文件（其餘已為最新，自動跳過）。`
+  );
+
+  if (uploadQueue.length > 0) {
+    await fs.mkdir(TMP_DIR, { recursive: true });
+
+    const { succeeded, failed } = await runPool(
+      uploadQueue,
+      opts.concurrency,
+      async (task, idx) => {
+        const progress = `[${idx + 1}/${uploadQueue.length}]`;
+
+        if (task.kind === 'post' || task.kind === 'page') {
+          const { item, existing } = task;
+          const markdown = buildDocumentMarkdown({
+            typeLabel: task.kind === 'page' ? '機構頁面' : '文章',
+            title: item.title,
+            date: item.date,
+            modified: item.modified,
+            categories: item.categories,
+            url: item.url,
+            contentHtml: item.contentHtml,
+          });
+
+          const tmpPath = path.join(TMP_DIR, `${task.kind}-${item.id}.md`);
+          await fs.writeFile(tmpPath, markdown, 'utf8');
+
+          try {
+            if (existing?.documentName) {
+              await deleteDocumentSafely(ai, existing.documentName);
+            }
+
+            const displayName = buildDisplayName(item);
+            const customMetadata = buildCustomMetadata(item);
+            const documentName = await uploadFileAndWait(ai, {
+              filePath: tmpPath,
+              storeName,
+              displayName,
+              mimeType: 'text/markdown',
+              customMetadata,
+            });
+
+            const bucket = task.kind === 'page' ? state.pages : state.posts;
+            bucket[item.id] = {
+              type: task.kind,
+              modified: item.modified,
+              documentName,
+              title: item.title,
+              url: item.url,
+              displayName,
+            };
+            console.log(`${progress} 完成：${task.label}`);
+          } finally {
+            await fs.rm(tmpPath, { force: true }).catch(() => {});
+          }
+        } else if (task.kind === 'custom') {
+          const { doc, existing } = task;
+          if (existing?.documentName) {
+            await deleteDocumentSafely(ai, existing.documentName);
+          }
+
+          const displayName = `custom | ${doc.fileName}`;
+          const documentName = await uploadFileAndWait(ai, {
+            filePath: doc.fullPath,
+            storeName,
+            displayName,
+            mimeType: doc.mimeType,
+            customMetadata: [
+              { key: 'title', stringValue: truncateUtf8Bytes(doc.fileName, 240) },
+              { key: 'doc_type', stringValue: 'custom' },
+            ],
+          });
+
+          state.customDocs[doc.fileName] = {
+            sha256: doc.sha256,
+            documentName,
+            title: doc.fileName,
+            updatedAt: new Date().toISOString(),
+          };
+          console.log(`${progress} 完成：${task.label}`);
+        }
+      },
+      async (completed, total) => {
+        await saveState(state);
+        console.log(`--- 已儲存斷點進度（${completed}/${total}）至 sync/sync-state.json ---`);
+      }
+    );
+
+    // 清理暫存目錄
+    await fs.rm(TMP_DIR, { recursive: true, force: true }).catch(() => {});
+    await saveState(state);
+
+    console.log('\n========================================');
+    console.log(`同步完成！成功：${succeeded}，失敗：${failed}`);
+    console.log(`FILE_SEARCH_STORE_NAME=${storeName}`);
+    console.log(
+      `目前知識庫累計：文章 ${Object.keys(state.posts).length} 篇｜靜態頁面 ${
+        Object.keys(state.pages).length
+      } 頁｜自訂文件 ${Object.keys(state.customDocs).length} 份`
+    );
+    console.log('========================================');
+
+    if (failed > 0) {
+      process.exitCode = 1;
+    }
+  } else {
+    await saveState(state);
+    console.log('\n========================================');
+    console.log('所有文件皆已是最新版本，無需重新上傳。');
+    console.log(`FILE_SEARCH_STORE_NAME=${storeName}`);
+    console.log(
+      `目前知識庫累計：文章 ${Object.keys(state.posts).length} 篇｜靜態頁面 ${
+        Object.keys(state.pages).length
+      } 頁｜自訂文件 ${Object.keys(state.customDocs).length} 份`
+    );
+    console.log('========================================');
+  }
+}
+
+main().catch((err) => {
+  console.error('\n同步過程發生致命錯誤：', err);
+  process.exit(1);
+});

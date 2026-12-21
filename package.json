@@ -1,0 +1,22 @@
+{
+  "name": "hkscs-ai-qa",
+  "version": "1.0.0",
+  "description": "香港性文化學會（HKSCS）獨立版 AI 資料庫問答系統",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "sync:test": "node sync/sync.mjs --limit 20",
+    "sync:all": "node sync/sync.mjs --all",
+    "sync:pages": "node sync/sync.mjs --pages-only",
+    "worker:dev": "npm --prefix worker run dev",
+    "worker:deploy": "npm --prefix worker run deploy"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "cheerio": "^1.0.0",
+    "dotenv": "^16.4.7"
+  }
+}
