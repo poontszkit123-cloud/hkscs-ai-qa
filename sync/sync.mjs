@@ -462,11 +462,17 @@ async function deleteDocumentSafely(ai, documentName) {
   }
 }
 
-async function uploadFileAndWait(ai, { filePath, storeName, displayName, mimeType, customMetadata }) {
+async function uploadFileAndWait(ai, { file, filePath, storeName, displayName, mimeType, customMetadata }) {
+  let uploadTarget = file;
+  if (!uploadTarget && filePath) {
+    const buf = await fs.readFile(filePath);
+    uploadTarget = new Blob([buf], { type: mimeType });
+  }
+
   let operation = await withRetry(
     () =>
       ai.fileSearchStores.uploadToFileSearchStore({
-        file: filePath,
+        file: uploadTarget,
         fileSearchStoreName: storeName,
         config: {
           displayName,
@@ -579,7 +585,10 @@ async function main() {
     process.exit(1);
   }
 
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const ai = new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    apiVersion: 'v1beta',
+  });
   const state = await loadState();
 
   // Ctrl+C 中斷時盡力保存已同步進度
