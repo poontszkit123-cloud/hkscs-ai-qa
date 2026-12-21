@@ -76,11 +76,47 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * 整理完整錯誤細節（含 cause、code、HTTP status 與回應內容）以便除錯
+ */
+function formatErrorDetails(err) {
+  if (!err) return String(err);
+  const parts = [];
+  if (err.name) parts.push(`name=${err.name}`);
+  if (err.message) parts.push(`message=${err.message}`);
+  const status = err.status ?? err.code ?? err.response?.status;
+  if (status !== undefined) parts.push(`status=${status}`);
+  if (err.cause) {
+    const c = err.cause;
+    const causeInfo = {
+      name: c.name,
+      code: c.code,
+      errno: c.errno,
+      syscall: c.syscall,
+      hostname: c.hostname,
+      address: c.address,
+      port: c.port,
+      message: c.message,
+    };
+    const compact = Object.fromEntries(Object.entries(causeInfo).filter(([, v]) => v !== undefined));
+    parts.push(`cause=${Object.keys(compact).length ? JSON.stringify(compact) : String(c)}`);
+  }
+  const respBody = err.response?.body ?? err.response?.data ?? err.body ?? err.errorDetails;
+  if (respBody !== undefined) {
+    try {
+      parts.push(`body=${typeof respBody === 'string' ? respBody : JSON.stringify(respBody)}`);
+    } catch {
+      parts.push(`body=${String(respBody)}`);
+    }
+  }
+  return parts.join(' | ');
+}
+
 function isRetryableError(err) {
   const status = err?.status || err?.code || err?.response?.status;
   if ([429, 500, 502, 503, 504].includes(Number(status))) return true;
-  const msg = String(err?.message || err || '');
-  return /\b(429|500|502|503|504|RESOURCE_EXHAUSTED|UNAVAILABLE|DEADLINE_EXCEEDED|ECONNRESET|ETIMEDOUT|fetch failed)\b/i.test(
+  const msg = `${err?.message || ''} ${err?.cause?.code || ''} ${err?.cause?.message || ''}`;
+  return /\b(429|500|502|503|504|RESOURCE_EXHAUSTED|UNAVAILABLE|DEADLINE_EXCEEDED|ECONNRESET|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|EAI_AGAIN|fetch failed)\b/i.test(
     msg
   );
 }
@@ -100,7 +136,7 @@ async function withRetry(fn, label, maxRetries = 4) {
       }
       const delayMs = 2000 * 2 ** (attempt - 1);
       console.warn(
-        `[重試 ${attempt}/${maxRetries}] ${label} 遇到暫時性錯誤（${err?.message || err}），${delayMs / 1000} 秒後重試...`
+        `[重試 ${attempt}/${maxRetries}] ${label} 遇到暫時性錯誤（${formatErrorDetails(err)}），${delayMs / 1000} 秒後重試...`
       );
       await sleep(delayMs);
     }
@@ -146,8 +182,10 @@ async function fetchJson(url) {
       },
     });
     if (!res.ok) {
+      const bodyText = await res.text().catch(() => '');
       const err = new Error(`HTTP ${res.status} ${res.statusText} (${url})`);
       err.status = res.status;
+      err.body = bodyText.slice(0, 500);
       throw err;
     }
     return res.json();
@@ -486,7 +524,7 @@ async function runPool(tasks, concurrency, workerFn, onCheckpoint) {
         succeeded += 1;
       } catch (err) {
         failed += 1;
-        console.error(`[失敗] ${task.label}：${err.message}`);
+        console.error(`[失敗] ${task.label}：${formatErrorDetails(err)}`);
       } finally {
         completed += 1;
         if (completed % CHECKPOINT_INTERVAL === 0) {
@@ -758,6 +796,7 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('\n同步過程發生致命錯誤：', err);
+  console.error('\n同步過程發生致命錯誤：', formatErrorDetails(err));
+  console.error(err);
   process.exit(1);
 });
