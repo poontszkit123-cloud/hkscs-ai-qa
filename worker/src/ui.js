@@ -1,3 +1,5 @@
+import { APPLE_PHD_FAVICON_DATA_URI, renderApplePhdSvg } from './logo.js';
+
 const STARTER_QUESTIONS = [
   '學會最新「AI 情人」中學生調查有什麼重點？',
   '色情成癮可以怎樣自我檢測和戒斷？',
@@ -7,31 +9,142 @@ const STARTER_QUESTIONS = [
 
 export function renderStandalonePage({ isEmbed = false } = {}) {
   const starterJson = JSON.stringify(STARTER_QUESTIONS);
+  const headerLogo = renderApplePhdSvg({ size: 36, idSuffix: 'hdr', className: 'logo-svg' });
+  const heroLogo = renderApplePhdSvg({ size: 136, idSuffix: 'hero', className: 'mascot-svg is-idle', animated: true });
+  const thinkingLogoJson = JSON.stringify(
+    renderApplePhdSvg({ size: 52, idSuffix: 'think-tpl', className: 'mascot-svg is-thinking', animated: true })
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/>\s+</g, '><')
+      .trim()
+  );
 
   return `<!DOCTYPE html>
 <html lang="zh-Hant-HK">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>香港性文化學會｜性文化資料庫 AI 問答助手</title>
-  <meta name="description" content="香港性文化學會（HKSCS）性文化資料庫 AI 問答助手，快速檢索學會公開文章、研究調查與機構服務資訊。" />
+  <title>香港性文化學會｜AI 性博士</title>
+  <meta name="description" content="香港性文化學會（HKSCS）AI 性博士：以客觀友善的方式檢索學會公開文章、研究調查、性教育資源與機構服務資訊。" />
+  <link rel="icon" type="image/svg+xml" href="${APPLE_PHD_FAVICON_DATA_URI}" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('hkscs-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
   <style>
+    /* === Layer 1: Primitive Scale Tokens（方案 B：宣紙暖紙 × Logo 絲帶淺藍）=== */
     :root {
-      --primary: #1b365d;
-      --primary-hover: #132847;
-      --primary-soft: #eef3f9;
-      --accent: #2c6e91;
-      --bg: #f5f6f8;
-      --surface: #ffffff;
-      --border: #dfe4ec;
-      --text: #1f2937;
-      --text-muted: #5b6678;
-      --user-bubble: #1b365d;
-      --ai-bubble: #ffffff;
-      --danger-bg: #fef2f2;
-      --danger-text: #991b1b;
-      --radius: 14px;
-      --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+      /* 暖紙中性色骨架（混入暖胡桃底蘊，非 S=0% 死灰） */
+      --color-neutral-50:  #f8f5ef;
+      --color-neutral-100: #f1ebe1;
+      --color-neutral-200: #e5dccf;
+      --color-neutral-300: #d1c5b4;
+      --color-neutral-350: #b0a395;
+      --color-neutral-400: #9a8d80;
+      --color-neutral-500: #827366;
+      --color-neutral-600: #6b5d51;
+      --color-neutral-700: #5c5045;
+      --color-neutral-750: #332a24;
+      --color-neutral-800: #251e19;
+      --color-neutral-900: #2a211b;
+      --color-neutral-950: #1a1511;
+
+      /* 天空淺藍主色（呼應「AI 性博士」Logo 雙層藍絲帶 #49B9DF / #82DAF2） */
+      --color-primary-50:  #eef8fc;
+      --color-primary-100: #d9f0f9;
+      --color-primary-200: #a4e5f7;
+      --color-primary-300: #82daf2;
+      --color-primary-400: #49b9df;
+      --color-primary-500: #1c8db5;
+      --color-primary-600: #0d7496;
+      --color-primary-700: #0a5f7d;
+      --color-primary-800: #084a63;
+      --color-primary-950: #12232b;
+
+      /* 語意狀態色 */
+      --color-success-50:  #eef8f2;
+      --color-success-600: #1f7a4d;
+      --color-success-800: #145334;
+      --color-success-950: #0e261a;
+      --color-success-300: #86e0b0;
+
+      --color-error-50:    #fdf1f0;
+      --color-error-600:   #b91c1c;
+      --color-error-800:   #8f1717;
+      --color-error-950:   #2e1110;
+      --color-error-300:   #fca5a5;
+
+      --color-paper-white: #fffdf9;
+
+      /* === Layer 2: Semantic Role Tokens — Light Mode（預設）=== */
+      --bg-canvas:           var(--color-neutral-50);
+      --bg-surface:          var(--color-paper-white);
+      --bg-surface-alt:      var(--color-neutral-100);
+      --text-primary:        var(--color-neutral-900); /* 對 canvas 14.49:1 AAA */
+      --text-secondary:      var(--color-neutral-700); /* 對 surface 7.69:1 AAA */
+      --text-muted:          var(--color-neutral-600); /* 對 surface 6.25:1 AA */
+      --border-subtle:       var(--color-neutral-200);
+      --border-control:      var(--color-neutral-500); /* 對 surface 4.50:1 AA */
+      --cta-bg:              var(--color-primary-600); /* 柔白字 6.87:1 AA */
+      --cta-bg-hover:        var(--color-primary-700); /* 柔白字 9.02:1 AAA */
+      --cta-bg-active:       var(--color-primary-800); /* 柔白字 11.65:1 AAA */
+      --cta-text:            var(--color-paper-white);
+      --accent-soft:         var(--color-primary-50);
+      --accent-soft-hover:   var(--color-primary-100);
+      --accent-border:       var(--color-primary-200);
+      --link-color:          var(--color-primary-600); /* 對 surface 6.87:1 AA */
+      --focus-ring:          var(--color-primary-500); /* 對 canvas 4.88:1 AA */
+      --disabled-bg:         var(--color-neutral-200);
+      --disabled-text:       var(--color-neutral-400); /* 對 disabled-bg 2.38:1 */
+      --logo-halo-bg:        var(--color-paper-white);
+      --logo-halo-border:    var(--color-neutral-200);
+      --status-success-bg:     var(--color-success-50);
+      --status-success-border: var(--color-success-600);
+      --status-success-text:   var(--color-success-800);
+      --status-error-bg:       var(--color-error-50);
+      --status-error-border:   var(--color-error-600);
+      --status-error-text:     var(--color-error-800);
+      --radius:              14px;
+      --shadow:              0 2px 12px rgba(42, 33, 27, 0.06);
+      --line-height-body:    1.65;
+    }
+
+    /* === Layer 2: Semantic Role Tokens — Dark Mode === */
+    [data-theme="dark"] {
+      --bg-canvas:           var(--color-neutral-950);
+      --bg-surface:          var(--color-neutral-800);
+      --bg-surface-alt:      var(--color-primary-950);
+      --text-primary:        var(--color-neutral-50);  /* 對 canvas 16.12:1 AAA */
+      --text-secondary:      var(--color-neutral-300); /* 對 surface 9.67:1 AAA */
+      --text-muted:          var(--color-neutral-350); /* 對 surface 6.66:1 AA */
+      --border-subtle:       rgba(255, 255, 255, 0.10);
+      --border-control:      var(--color-neutral-500); /* 對 surface 3.59:1 AA */
+      --cta-bg:              var(--color-primary-300); /* 深字 8.16:1 AAA */
+      --cta-bg-hover:        var(--color-primary-200); /* 深字 10.51:1 AAA */
+      --cta-bg-active:       var(--color-primary-100); /* 深字 13.31:1 AAA */
+      --cta-text:            var(--color-neutral-950);
+      --accent-soft:         var(--color-primary-950);
+      --accent-soft-hover:   rgba(255, 255, 255, 0.08);
+      --accent-border:       rgba(255, 255, 255, 0.16);
+      --link-color:          var(--color-primary-300); /* 對 surface 7.40:1 AAA */
+      --focus-ring:          var(--color-primary-300); /* 對 surface 7.40:1 AAA */
+      --disabled-bg:         var(--color-neutral-750);
+      --disabled-text:       var(--color-neutral-400); /* 對 disabled-bg 4.34:1 */
+      --logo-halo-bg:        var(--color-paper-white);
+      --logo-halo-border:    rgba(255, 255, 255, 0.22);
+      --status-success-bg:     var(--color-success-950);
+      --status-success-border: var(--color-success-300);
+      --status-success-text:   var(--color-success-300);
+      --status-error-bg:       var(--color-error-950);
+      --status-error-border:   var(--color-error-300);
+      --status-error-text:     var(--color-error-300);
+      --shadow:              0 4px 20px rgba(0, 0, 0, 0.35);
     }
 
     * {
@@ -42,11 +155,12 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       margin: 0;
       padding: 0;
       height: 100%;
-      background: var(--bg);
-      color: var(--text);
+      background: var(--bg-canvas);
+      color: var(--text-primary);
       font-family: -apple-system, BlinkMacSystemFont, "PingFang HK", "Noto Sans TC", "Microsoft JhengHei", "Segoe UI", sans-serif;
-      line-height: 1.65;
+      line-height: var(--line-height-body);
       -webkit-font-smoothing: antialiased;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
 
     .app {
@@ -55,14 +169,16 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       height: 100dvh;
       max-width: ${isEmbed ? '100%' : '880px'};
       margin: 0 auto;
-      background: var(--surface);
-      ${isEmbed ? '' : 'box-shadow: 0 0 32px rgba(15, 23, 42, 0.06);'}
+      background: var(--bg-canvas);
+      ${isEmbed ? '' : 'border-left: 1px solid var(--border-subtle); border-right: 1px solid var(--border-subtle);'}
     }
 
+    /* 安靜負空間導覽列（Ground） */
     header {
-      padding: ${isEmbed ? '12px 14px' : '14px 22px'};
-      background: var(--primary);
-      color: #ffffff;
+      padding: ${isEmbed ? '10px 14px' : '12px 22px'};
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border-bottom: 1px solid var(--border-subtle);
       flex-shrink: 0;
     }
 
@@ -75,28 +191,71 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
 
     .brand {
       display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .logo-halo {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      border-radius: 999px;
+      background: var(--logo-halo-bg);
+      border: 1px solid var(--logo-halo-border);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .logo-halo.hdr {
+      width: ${isEmbed ? '36px' : '40px'};
+      height: ${isEmbed ? '36px' : '40px'};
+      padding: 2px;
+    }
+
+    .logo-svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .brand-text {
+      display: flex;
       flex-direction: column;
       min-width: 0;
     }
 
     .brand-title {
-      font-size: ${isEmbed ? '15px' : '17px'};
+      font-size: ${isEmbed ? '15px' : '16.5px'};
       font-weight: 700;
       letter-spacing: 0.02em;
-      line-height: 1.35;
-      ${isEmbed ? 'display: flex; flex-direction: column; gap: 2px;' : ''}
+      line-height: 1.3;
+      color: var(--text-primary);
+      ${isEmbed ? 'display: flex; flex-direction: column; gap: 1px;' : ''}
+    }
+
+    .brand-app {
+      color: var(--link-color);
+    }
+
+    .speech-title .brand-app {
+      font-size: inherit;
+      font-weight: inherit;
+      line-height: inherit;
+      color: var(--link-color);
     }
 
     ${
       isEmbed
         ? `.brand-sep { display: none; }
-    .brand-app { font-size: 12.5px; font-weight: 500; color: rgba(255, 255, 255, 0.88); }`
+    .brand-title .brand-app { font-size: 12.5px; font-weight: 600; }`
         : ''
     }
 
     .brand-sub {
       font-size: 12px;
-      color: rgba(255, 255, 255, 0.82);
+      color: var(--text-muted);
       ${isEmbed ? 'display: none;' : ''}
     }
 
@@ -110,55 +269,304 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
     .btn-ghost {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 4px;
       padding: 6px 12px;
       border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.32);
-      background: rgba(255, 255, 255, 0.1);
-      color: #ffffff;
+      border: 1px solid var(--border-control);
+      background: transparent;
+      color: var(--text-secondary);
       font-size: 13px;
+      font-weight: 500;
+      line-height: 1.25;
       white-space: nowrap;
       text-decoration: none;
       cursor: pointer;
-      transition: background 0.15s ease;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     }
 
     .btn-ghost:hover {
-      background: rgba(255, 255, 255, 0.2);
+      background: var(--accent-soft);
+      color: var(--text-primary);
+    }
+
+    .btn-ghost:active {
+      background: var(--accent-soft-hover);
+      transform: scale(0.98);
+    }
+
+    .btn-theme {
+      min-width: 34px;
+      padding: 6px 9px;
+      font-size: 14px;
     }
 
     .btn-site-short {
       display: none;
     }
 
+    /* 統一鍵盤無障礙焦點環（禁止移除 outline） */
+    .btn-ghost:focus-visible,
+    .starter-btn:focus-visible,
+    .source-card:focus-visible,
+    .copy-btn:focus-visible,
+    .send-btn:focus-visible,
+    .speech-bubble:focus-visible,
+    textarea:focus-visible,
+    .md-content a:focus-visible {
+      outline: 2.5px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+
     main {
       flex: 1;
       overflow-y: auto;
       padding: ${isEmbed ? '16px 14px' : '24px 22px'};
-      background: var(--bg);
+      background: var(--bg-canvas);
       scroll-behavior: smooth;
     }
 
     .welcome {
       max-width: 680px;
-      margin: ${isEmbed ? '8px auto 16px' : '20px auto 16px'};
-      background: var(--surface);
-      border: 1px solid var(--border);
+      margin: ${isEmbed ? '6px auto 16px' : '20px auto 16px'};
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
       border-radius: var(--radius);
-      padding: ${isEmbed ? '18px 16px' : '24px 24px'};
+      padding: ${isEmbed ? '20px 16px' : '28px 26px'};
       box-shadow: var(--shadow);
     }
 
-    .welcome h1 {
-      margin: 0 0 8px;
-      font-size: ${isEmbed ? '17px' : '20px'};
-      color: var(--primary);
+    .welcome-hero {
+      display: flex;
+      flex-direction: ${isEmbed ? 'column' : 'row'};
+      align-items: center;
+      gap: ${isEmbed ? '14px' : '20px'};
+      text-align: left;
+      margin-bottom: 20px;
     }
 
-    .welcome p {
-      margin: 0 0 16px;
+    .mascot-stage {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: ${isEmbed ? '124px' : '136px'};
+      height: ${isEmbed ? '124px' : '136px'};
+      background: transparent;
+    }
+
+    .mascot-stage .mascot-svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    [data-theme="dark"] .mascot-stage .mascot-svg,
+    [data-theme="dark"] .thinking-mascot .mascot-svg {
+      filter: drop-shadow(0 2px 10px rgba(255, 253, 249, 0.14));
+    }
+
+    [data-theme="dark"] .mascot-svg .mascot-shadow {
+      fill: rgba(0, 0, 0, 0.35);
+    }
+
+    .speech-bubble {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      background: var(--accent-soft);
+      border: 1.5px solid var(--accent-border);
+      border-radius: 18px;
+      padding: ${isEmbed ? '15px 16px' : '18px 20px'};
+      cursor: pointer;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .speech-bubble::before {
+      content: '';
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      background: var(--accent-soft);
+      transform: rotate(45deg);
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+      ${
+        isEmbed
+          ? `left: 50%; top: -8px; margin-left: -7px; margin-top: 0;
+      border-left: 1.5px solid var(--accent-border);
+      border-top: 1.5px solid var(--accent-border);`
+          : `left: -8px; top: 50%; margin-top: -7px;
+      border-left: 1.5px solid var(--accent-border);
+      border-bottom: 1.5px solid var(--accent-border);`
+      }
+    }
+
+    .welcome h1.speech-title {
+      margin: 0 0 8px;
+      font-size: ${isEmbed ? '17.5px' : '20px'};
+      color: var(--text-primary);
+      line-height: 1.35;
+      min-height: 1.35em;
+    }
+
+    .welcome p.speech-body {
+      margin: 0;
       font-size: 14px;
-      color: var(--text-muted);
+      line-height: 1.6;
+      color: var(--text-secondary);
+      min-height: ${isEmbed ? '6.4em' : '4.8em'};
+    }
+
+    /* === AI 性博士純 SVG 微動畫 === */
+    .mascot-svg .mascot-mouth-open {
+      opacity: 0;
+    }
+
+    .mascot-svg .mascot-mouth-smile {
+      opacity: 1;
+    }
+
+    .mascot-svg .mascot-shadow {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    .mascot-svg .mascot-eyes {
+      transform-origin: 200px 181px;
+    }
+
+    .mascot-svg .mascot-right-arm {
+      transform-origin: 294px 208px;
+    }
+
+    .mascot-svg .mascot-tassel {
+      transform-origin: 0px 0px;
+    }
+
+    .mascot-svg .mascot-tilt {
+      transform-origin: 200px 260px;
+    }
+
+    /* 待機狀態（idle）：輕微呼吸浮動 + 每 4.6 秒自然眨眼 */
+    .mascot-svg.is-idle .mascot-float,
+    .mascot-svg.is-talking .mascot-float {
+      animation: mascot-breathe 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-idle .mascot-shadow,
+    .mascot-svg.is-talking .mascot-shadow {
+      animation: mascot-shadow-breathe 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-idle .mascot-eyes {
+      animation: mascot-blink 4.6s ease-in-out infinite;
+    }
+
+    /* 說話狀態（is-talking）：每 160ms 微笑／張口交替 + 卷軸揮動 + 流蘇輕晃 */
+    .mascot-svg.is-talking .mascot-mouth-smile {
+      animation: mascot-smile-talk 0.32s steps(1, end) infinite;
+    }
+
+    .mascot-svg.is-talking .mascot-mouth-open {
+      animation: mascot-open-talk 0.32s steps(1, end) infinite;
+    }
+
+    .mascot-svg.is-talking .mascot-right-arm {
+      animation: mascot-wave-scroll 0.65s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-talking .mascot-tassel {
+      animation: mascot-sway-tassel 0.65s ease-in-out infinite;
+    }
+
+    /* 思考狀態（is-thinking）：微微側頭 + 雙眼往上看 */
+    .mascot-svg.is-thinking .mascot-tilt {
+      animation: mascot-think-tilt 2.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking .mascot-eyes {
+      animation: mascot-eyes-think 2.4s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking .mascot-tassel {
+      animation: mascot-sway-tassel 1.6s ease-in-out infinite;
+    }
+
+    @keyframes mascot-breathe {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
+    }
+
+    @keyframes mascot-shadow-breathe {
+      0%, 100% { transform: scaleX(1); opacity: 1; }
+      50% { transform: scaleX(0.92); opacity: 0.85; }
+    }
+
+    @keyframes mascot-blink {
+      0%, 91%, 98%, 100% { transform: scaleY(1); }
+      94%, 95.5% { transform: scaleY(0.1); }
+    }
+
+    @keyframes mascot-smile-talk {
+      0%, 49.9% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+
+    @keyframes mascot-open-talk {
+      0%, 49.9% { opacity: 0; }
+      50%, 100% { opacity: 1; }
+    }
+
+    @keyframes mascot-wave-scroll {
+      0%, 100% { transform: rotate(0deg); }
+      35% { transform: rotate(-8deg); }
+      70% { transform: rotate(4deg); }
+    }
+
+    @keyframes mascot-sway-tassel {
+      0%, 100% { transform: rotate(-6deg); }
+      50% { transform: rotate(7deg); }
+    }
+
+    @keyframes mascot-think-tilt {
+      0%, 100% { transform: rotate(-5deg) translateY(0); }
+      50% { transform: rotate(-9deg) translateY(-3px); }
+    }
+
+    @keyframes mascot-eyes-think {
+      0%, 100% { transform: translate(2.5px, -4.5px); }
+      50% { transform: translate(4px, -5.5px); }
+    }
+
+    .thinking-mascot {
+      flex-shrink: 0;
+      width: 52px;
+      height: 52px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .thinking-mascot .mascot-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      overflow: visible;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .mascot-svg *,
+      .dots span {
+        animation: none !important;
+        transition: none !important;
+      }
+      .mascot-svg .mascot-mouth-open {
+        opacity: 0 !important;
+      }
+      .mascot-svg .mascot-mouth-smile {
+        opacity: 1 !important;
+      }
     }
 
     .starter-label {
@@ -179,19 +587,23 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       text-align: left;
       padding: 11px 14px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--primary-soft);
-      color: var(--primary);
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--text-primary);
+      font-family: inherit;
       font-size: 13.5px;
       line-height: 1.45;
       cursor: pointer;
-      transition: all 0.15s ease;
+      transition: background-color 0.15s ease, transform 0.15s ease;
     }
 
     .starter-btn:hover {
-      background: #e1ebf6;
-      border-color: #b7cce2;
+      background: var(--accent-soft-hover);
       transform: translateY(-1px);
+    }
+
+    .starter-btn:active {
+      transform: scale(0.99);
     }
 
     .messages {
@@ -225,30 +637,43 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
     }
 
     .msg-row.user .bubble {
-      background: var(--user-bubble);
-      color: #ffffff;
+      background: var(--cta-bg);
+      color: var(--cta-text);
       border-bottom-right-radius: 4px;
       white-space: pre-wrap;
     }
 
     .msg-row.ai .bubble {
-      background: var(--ai-bubble);
-      color: var(--text);
-      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border: 1px solid var(--border-subtle);
       border-bottom-left-radius: 4px;
       width: 100%;
       max-width: 100%;
     }
 
     .msg-row.error .bubble {
-      background: var(--danger-bg);
-      color: var(--danger-text);
-      border-color: #fecaca;
+      background: var(--status-error-bg);
+      color: var(--status-error-text);
+      border: 1px solid var(--status-error-border);
+    }
+
+    .error-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .error-icon {
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.4;
+      flex-shrink: 0;
     }
 
     .md-content h2, .md-content h3, .md-content h4 {
       margin: 12px 0 6px;
-      color: var(--primary);
+      color: var(--link-color);
       font-size: 15px;
       line-height: 1.4;
     }
@@ -271,30 +696,31 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
     }
 
     .md-content a {
-      color: var(--accent);
+      color: var(--link-color);
       text-decoration: underline;
     }
 
     .md-content hr {
       border: none;
-      border-top: 1px solid var(--border);
+      border-top: 1px solid var(--border-subtle);
       margin: 12px 0;
     }
 
     .md-content blockquote {
       margin: 10px 0;
-      padding: 8px 12px;
-      border-left: 3px solid var(--accent);
-      background: var(--primary-soft);
+      padding: 9px 13px;
+      border-left: 3px solid var(--link-color);
+      background: var(--accent-soft);
       border-radius: 0 8px 8px 0;
-      color: var(--primary);
+      color: var(--text-primary);
       font-size: 13.5px;
     }
 
     .md-content code {
       padding: 1px 5px;
       border-radius: 4px;
-      background: #f1f5f9;
+      background: var(--bg-surface-alt);
+      color: var(--text-primary);
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 0.92em;
     }
@@ -302,13 +728,13 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
     .sources-box {
       margin-top: 14px;
       padding-top: 12px;
-      border-top: 1px dashed var(--border);
+      border-top: 1px dashed var(--border-subtle);
     }
 
     .sources-title {
       font-size: 12.5px;
       font-weight: 700;
-      color: var(--primary);
+      color: var(--text-secondary);
       margin-bottom: 8px;
     }
 
@@ -324,24 +750,24 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       gap: 6px;
       padding: 6px 11px;
       border-radius: 8px;
-      border: 1px solid #cbd9e8;
-      background: #f4f8fc;
-      color: var(--primary);
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--link-color);
       font-size: 12.5px;
+      font-weight: 500;
       text-decoration: none;
       line-height: 1.35;
-      transition: background 0.15s ease, border-color 0.15s ease;
+      transition: background-color 0.15s ease;
     }
 
     .source-card:hover {
-      background: #e5eff9;
-      border-color: var(--accent);
+      background: var(--accent-soft-hover);
     }
 
     .source-card.no-link {
       cursor: default;
-      background: #f3f4f6;
-      border-color: var(--border);
+      background: var(--bg-surface-alt);
+      border-color: var(--border-subtle);
       color: var(--text-muted);
     }
 
@@ -357,32 +783,32 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       gap: 4px;
       padding: 4px 10px;
       border-radius: 6px;
-      border: 1px solid var(--border);
-      background: #f8fafc;
-      color: var(--text-muted);
+      border: 1px solid var(--border-control);
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
       font-size: 12px;
       line-height: 1.3;
       cursor: pointer;
-      transition: all 0.15s ease;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     }
 
     .copy-btn:hover {
-      background: var(--primary-soft);
-      border-color: #cbd9e8;
-      color: var(--primary);
+      background: var(--accent-soft);
+      color: var(--text-primary);
     }
 
     .copy-btn.copied {
-      background: #ecfdf5;
-      border-color: #a7f3d0;
-      color: #065f46;
+      background: var(--status-success-bg);
+      border-color: var(--status-success-border);
+      color: var(--status-success-text);
     }
 
     .typing {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: 13.5px;
     }
 
@@ -395,7 +821,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: var(--accent);
+      background: var(--link-color);
       animation: bounce 1.2s infinite ease-in-out;
     }
 
@@ -409,9 +835,9 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
 
     .composer-wrap {
       flex-shrink: 0;
-      background: var(--surface);
-      border-top: 1px solid var(--border);
-      padding: ${isEmbed ? '10px 12px 10px' : '12px 22px 12px'};
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border-subtle);
+      padding: ${isEmbed ? '10px 12px' : '12px 22px'};
     }
 
     .composer {
@@ -434,22 +860,20 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       min-height: 44px;
       max-height: 132px;
       padding: 10px 14px;
-      border: 1px solid #cbd5e1;
+      border: 1.5px solid var(--border-control);
       border-radius: 12px;
       font: inherit;
       font-size: 14.5px;
       line-height: 22px;
       resize: none;
       overflow-y: hidden;
-      outline: none;
-      background: #ffffff;
-      color: var(--text);
-      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      transition: border-color 0.15s ease, background-color 0.2s ease;
     }
 
-    textarea:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(44, 110, 145, 0.14);
+    textarea::placeholder {
+      color: var(--text-muted);
     }
 
     .send-btn {
@@ -458,20 +882,28 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       padding: 0 20px;
       border: none;
       border-radius: 12px;
-      background: var(--primary);
-      color: #ffffff;
+      background: var(--cta-bg);
+      color: var(--cta-text);
+      font-family: inherit;
       font-size: 14.5px;
       font-weight: 600;
       cursor: pointer;
-      transition: background 0.15s ease, opacity 0.15s ease;
+      transition: background-color 0.15s ease, transform 0.1s ease;
     }
 
     .send-btn:hover:not(:disabled) {
-      background: var(--primary-hover);
+      background: var(--cta-bg-hover);
     }
 
+    .send-btn:active:not(:disabled) {
+      background: var(--cta-bg-active);
+      transform: scale(0.98);
+    }
+
+    /* 禁用態採獨立實色 Token，不使用 opacity: 0.5 */
     .send-btn:disabled {
-      opacity: 0.5;
+      background: var(--disabled-bg);
+      color: var(--disabled-text);
       cursor: not-allowed;
     }
 
@@ -482,8 +914,8 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       gap: 8px;
       max-width: 760px;
       margin: 6px auto 0;
-      font-size: 11px;
-      color: #94a3b8;
+      font-size: 12px;
+      color: var(--text-muted);
     }
 
     .disclaimer {
@@ -496,7 +928,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
     .char-count {
       display: none;
       flex-shrink: 0;
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-variant-numeric: tabular-nums;
     }
 
@@ -506,43 +938,54 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
 
     @media (max-width: 640px) {
       header {
-        padding: 11px 14px;
+        padding: 10px 12px;
       }
       .header-top {
         align-items: center;
         gap: 8px;
       }
+      .brand {
+        gap: 8px;
+      }
+      .logo-halo.hdr {
+        width: 34px;
+        height: 34px;
+      }
       .brand-title {
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        gap: 1px;
         white-space: normal;
         overflow: visible;
         text-overflow: unset;
       }
       .brand-org {
-        font-size: 15.5px;
+        font-size: 14px;
         font-weight: 700;
         line-height: 1.25;
       }
       .brand-sep {
         display: none;
       }
-      .brand-app {
+      .brand-title .brand-app {
         font-size: 12px;
-        font-weight: 500;
-        color: rgba(255, 255, 255, 0.9);
-        line-height: 1.3;
+        font-weight: 600;
+        line-height: 1.25;
       }
       .brand-sub {
         display: none;
       }
       .header-actions {
-        gap: 6px;
+        gap: 5px;
       }
       .btn-ghost {
-        padding: 5px 10px;
+        padding: 5px 9px;
         font-size: 12px;
+      }
+      .btn-theme {
+        min-width: 30px;
+        padding: 5px 7px;
+        font-size: 13px;
       }
       .btn-site-full {
         display: none;
@@ -551,7 +994,52 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         display: inline;
       }
       main {
-        padding: 14px 12px;
+        padding: 10px 12px;
+      }
+      .welcome {
+        margin: 8px auto 12px;
+        padding: 14px 14px;
+      }
+      .welcome-hero {
+        flex-direction: column;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .mascot-stage {
+        width: 92px;
+        height: 92px;
+      }
+      .speech-bubble {
+        padding: 12px 14px;
+      }
+      .speech-bubble::before {
+        left: 50%;
+        top: -8px;
+        margin-left: -7px;
+        margin-top: 0;
+        border-left: 1.5px solid var(--accent-border);
+        border-top: 1.5px solid var(--accent-border);
+        border-bottom: none;
+      }
+      .welcome h1.speech-title {
+        font-size: 18px;
+        margin-bottom: 5px;
+      }
+      .welcome p.speech-body {
+        font-size: 13.5px;
+        line-height: 1.55;
+        min-height: 4.65em;
+      }
+      .starter-label {
+        margin-bottom: 8px;
+      }
+      .starter-grid {
+        gap: 8px;
+      }
+      .starter-btn {
+        padding: 9px 12px;
+        font-size: 13.5px;
+        line-height: 1.38;
       }
       .composer-wrap {
         padding: 10px 12px;
@@ -564,12 +1052,16 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
     <header>
       <div class="header-top">
         <div class="brand">
-          <div class="brand-title">
-            <span class="brand-org">香港性文化學會</span><span class="brand-sep">｜</span><span class="brand-app">性文化資料庫 AI 問答助手</span>
+          <div class="logo-halo hdr" aria-hidden="true">${headerLogo}</div>
+          <div class="brand-text">
+            <div class="brand-title">
+              <span class="brand-org">香港性文化學會</span><span class="brand-sep">｜</span><span class="brand-app">AI 性博士</span>
+            </div>
+            <div class="brand-sub">Hong Kong Sex Culture Society · 公開文章與研究資料庫檢索</div>
           </div>
-          <div class="brand-sub">Hong Kong Sex Culture Society · 公開文章與研究資料庫檢索</div>
         </div>
         <div class="header-actions">
+          <button id="themeToggle" type="button" class="btn-ghost btn-theme" aria-label="切換深色或淺色模式" title="切換深色／淺色模式">🌙</button>
           <button id="resetBtn" type="button" class="btn-ghost" title="清除目前對話重新提問">新對話</button>
           <a class="btn-ghost" href="https://blog.scs.org.hk/" target="_blank" rel="noopener noreferrer">
             <span class="btn-site-full">前往學會網站 ↗</span><span class="btn-site-short">學會網站 ↗</span>
@@ -580,10 +1072,13 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
 
     <main id="chatScroll">
       <section id="welcomeCard" class="welcome">
-        <h1>歡迎使用香港性文化學會 AI 問答助手</h1>
-        <p>
-          你可以用自然語言查詢香港性文化學會的公開文章、專題研究調查、性教育資源、立場聲明及講座邀約資訊。每則回覆均會附上學會原文出處以便進一步閱讀。
-        </p>
+        <div class="welcome-hero">
+          <div class="mascot-stage" id="heroMascotWrap">${heroLogo}</div>
+          <div id="speechBubble" class="speech-bubble" role="button" tabindex="0" title="點擊氣泡可立即顯示完整文字" aria-label="AI 性博士歡迎訊息（點擊立即顯示全文）">
+            <h1 id="welcomeHeading" class="speech-title">你好，我是 <span class="brand-app">AI 性博士</span>！</h1>
+            <p id="welcomeIntro" class="speech-body">你可以用自然語言向我查詢香港性文化學會的公開文章、專題研究調查、性教育資源、立場聲明及講座邀約資訊。每則回覆均會附上學會原文出處以便進一步閱讀。</p>
+          </div>
+        </div>
         <div class="starter-label">試試點選以下常見問題：</div>
         <div id="starterGrid" class="starter-grid"></div>
       </section>
@@ -614,18 +1109,157 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
   <script>
     (function () {
       const STARTERS = ${starterJson};
+      const THINKING_LOGO_TPL = ${thinkingLogoJson};
       const chatScroll = document.getElementById('chatScroll');
       const welcomeCard = document.getElementById('welcomeCard');
+      const heroMascotWrap = document.getElementById('heroMascotWrap');
+      const speechBubble = document.getElementById('speechBubble');
+      const welcomeHeading = document.getElementById('welcomeHeading');
+      const welcomeIntro = document.getElementById('welcomeIntro');
       const starterGrid = document.getElementById('starterGrid');
       const messagesEl = document.getElementById('messages');
       const chatForm = document.getElementById('chatForm');
       const inputEl = document.getElementById('questionInput');
       const sendBtn = document.getElementById('sendBtn');
       const resetBtn = document.getElementById('resetBtn');
+      const themeToggle = document.getElementById('themeToggle');
       const charCount = document.getElementById('charCount');
 
       let history = [];
       let isLoading = false;
+      let thinkSeq = 0;
+
+      // === 歡迎對話氣泡打字機效果與 SVG 狀態同步 ===
+      const HEADING_SEGMENTS = [
+        { text: '你好，我是 ', cls: '' },
+        { text: 'AI 性博士', cls: 'brand-app' },
+        { text: '！', cls: '' },
+      ];
+      const INTRO_TEXT =
+        '你可以用自然語言向我查詢香港性文化學會的公開文章、專題研究調查、性教育資源、立場聲明及講座邀約資訊。每則回覆均會附上學會原文出處以便進一步閱讀。';
+      const REDUCED_MOTION =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let introTimer = null;
+
+      function setHeroMascotState(state) {
+        var svg = heroMascotWrap ? heroMascotWrap.querySelector('svg') : null;
+        if (!svg) return;
+        svg.classList.remove('is-idle', 'is-talking', 'is-thinking');
+        svg.classList.add(state);
+      }
+
+      function renderHeadingFull() {
+        welcomeHeading.textContent = '';
+        HEADING_SEGMENTS.forEach(function (seg) {
+          if (seg.cls) {
+            var span = document.createElement('span');
+            span.className = seg.cls;
+            span.textContent = seg.text;
+            welcomeHeading.appendChild(span);
+          } else {
+            welcomeHeading.appendChild(document.createTextNode(seg.text));
+          }
+        });
+      }
+
+      function finishIntroImmediately() {
+        if (introTimer) {
+          clearInterval(introTimer);
+          introTimer = null;
+        }
+        renderHeadingFull();
+        welcomeIntro.textContent = INTRO_TEXT;
+        setHeroMascotState('is-idle');
+      }
+
+      function startIntroTypewriter() {
+        if (introTimer) {
+          clearInterval(introTimer);
+          introTimer = null;
+        }
+        if (REDUCED_MOTION) {
+          finishIntroImmediately();
+          return;
+        }
+
+        // 預先建立標題節點，確保「AI 性博士」在打字期間即呈現淺藍色
+        welcomeHeading.textContent = '';
+        var headingNodes = HEADING_SEGMENTS.map(function (seg) {
+          var node = document.createTextNode('');
+          if (seg.cls) {
+            var span = document.createElement('span');
+            span.className = seg.cls;
+            span.appendChild(node);
+            welcomeHeading.appendChild(span);
+          } else {
+            welcomeHeading.appendChild(node);
+          }
+          return { node: node, text: seg.text, len: seg.text.length };
+        });
+
+        welcomeIntro.textContent = '';
+        var headingTotal = headingNodes.reduce(function (acc, item) {
+          return acc + item.len;
+        }, 0);
+        var totalChars = headingTotal + INTRO_TEXT.length;
+        var pos = 0;
+
+        setHeroMascotState('is-talking');
+
+        introTimer = setInterval(function () {
+          pos += 1;
+          if (pos <= headingTotal) {
+            var remaining = pos;
+            for (var i = 0; i < headingNodes.length; i += 1) {
+              var segItem = headingNodes[i];
+              var take = Math.max(0, Math.min(segItem.len, remaining));
+              segItem.node.nodeValue = segItem.text.slice(0, take);
+              remaining -= take;
+            }
+          } else {
+            if (pos === headingTotal + 1) {
+              headingNodes.forEach(function (segItem) {
+                segItem.node.nodeValue = segItem.text;
+              });
+            }
+            welcomeIntro.textContent = INTRO_TEXT.slice(0, pos - headingTotal);
+          }
+
+          if (pos >= totalChars) {
+            finishIntroImmediately();
+          }
+        }, 21);
+      }
+
+      speechBubble.addEventListener('click', finishIntroImmediately);
+      speechBubble.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          finishIntroImmediately();
+        }
+      });
+
+      startIntroTypewriter();
+
+      // 深色／淺色手動切換（預設淺色，記憶於 localStorage）
+      function syncThemeButton() {
+        var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        themeToggle.textContent = isDark ? '☀️' : '🌙';
+        themeToggle.setAttribute('title', isDark ? '切換至淺色模式' : '切換至深色模式');
+        themeToggle.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+      }
+
+      themeToggle.addEventListener('click', function () {
+        var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        try {
+          localStorage.setItem('hkscs-theme', next);
+        } catch (e) {}
+        syncThemeButton();
+      });
+
+      syncThemeButton();
 
       function escapeHtml(str) {
         return String(str)
@@ -770,12 +1404,16 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       }
 
       function appendLoadingBubble() {
+        thinkSeq += 1;
+        var thinkSvg = THINKING_LOGO_TPL.replace(/apple-body-clip-think-tpl/g, 'apple-body-clip-think-' + thinkSeq);
         const row = document.createElement('div');
         row.className = 'msg-row ai';
         const bubble = document.createElement('div');
         bubble.className = 'bubble';
         bubble.innerHTML =
-          '<div class="typing"><div class="dots"><span></span><span></span><span></span></div><span>正在檢索香港性文化學會資料庫並整理回覆…</span></div>';
+          '<div class="typing"><span class="thinking-mascot" aria-hidden="true">' +
+          thinkSvg +
+          '</span><div class="dots"><span></span><span></span><span></span></div><span>正在檢索香港性文化學會資料庫…</span></div>';
         row.appendChild(bubble);
         messagesEl.appendChild(row);
         scrollToBottom();
@@ -788,10 +1426,24 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         const bubble = document.createElement('div');
         bubble.className = 'bubble';
 
-        const content = document.createElement('div');
-        content.className = 'md-content';
-        content.innerHTML = isError ? '<p>' + escapeHtml(answer) + '</p>' : renderMarkdown(answer);
-        bubble.appendChild(content);
+        if (isError) {
+          const errWrap = document.createElement('div');
+          errWrap.className = 'error-banner';
+          const icon = document.createElement('span');
+          icon.className = 'error-icon';
+          icon.setAttribute('aria-hidden', 'true');
+          icon.textContent = '⚠';
+          const msg = document.createElement('div');
+          msg.textContent = answer;
+          errWrap.appendChild(icon);
+          errWrap.appendChild(msg);
+          bubble.appendChild(errWrap);
+        } else {
+          const content = document.createElement('div');
+          content.className = 'md-content';
+          content.innerHTML = renderMarkdown(answer);
+          bubble.appendChild(content);
+        }
 
         if (Array.isArray(sources) && sources.length > 0) {
           const srcBox = document.createElement('div');
@@ -905,7 +1557,6 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         }
       }
 
-      // 初始化範例問題按鈕
       STARTERS.forEach(function (q) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -937,6 +1588,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         welcomeCard.style.display = '';
         inputEl.value = '';
         autoResize();
+        startIntroTypewriter();
         inputEl.focus();
       });
     })();
@@ -950,6 +1602,13 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
  */
 export function renderEmbedScript(workerOrigin) {
   const safeOrigin = JSON.stringify(workerOrigin);
+  const fabLogo = JSON.stringify(
+    renderApplePhdSvg({ size: 26, idSuffix: 'fab' })
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/>\s+</g, '><')
+      .trim()
+  );
 
   return `(function () {
   if (window.__HKSCS_AI_WIDGET_LOADED__) return;
@@ -957,42 +1616,52 @@ export function renderEmbedScript(workerOrigin) {
 
   var ORIGIN = ${safeOrigin};
   var IFRAME_URL = ORIGIN + '/?embed=1';
+  var FAB_LOGO = ${fabLogo};
 
   var style = document.createElement('style');
   style.textContent = [
     '#hkscs-ai-launcher {',
     '  position: fixed; right: 20px; bottom: 20px; z-index: 2147483000;',
-    '  display: inline-flex; align-items: center; gap: 8px;',
-    '  height: 54px; padding: 0 18px; border: none; border-radius: 999px;',
-    '  background: #1b365d; color: #ffffff; cursor: pointer;',
+    '  display: inline-flex; align-items: center; gap: 9px;',
+    '  height: 54px; padding: 0 18px 0 12px; border: none; border-radius: 999px;',
+    '  background: #0d7496; color: #fffdf9; cursor: pointer;',
     '  font-family: -apple-system, BlinkMacSystemFont, "PingFang HK", "Noto Sans TC", sans-serif;',
     '  font-size: 14px; font-weight: 600;',
-    '  box-shadow: 0 6px 20px rgba(27, 54, 93, 0.35);',
-    '  transition: transform 0.18s ease, background 0.18s ease;',
+    '  box-shadow: 0 6px 20px rgba(13, 116, 150, 0.30);',
+    '  transition: transform 0.18s ease, background-color 0.18s ease;',
     '}',
-    '#hkscs-ai-launcher:hover { background: #132847; transform: translateY(-2px); }',
+    '#hkscs-ai-launcher:hover { background: #0a5f7d; transform: translateY(-2px); }',
+    '#hkscs-ai-launcher:focus-visible { outline: 2.5px solid #1c8db5; outline-offset: 2px; }',
+    '#hkscs-ai-launcher-icon {',
+    '  display: inline-flex; align-items: center; justify-content: center;',
+    '  width: 32px; height: 32px; border-radius: 999px; background: #fffdf9; padding: 2px; flex-shrink: 0;',
+    '}',
+    '#hkscs-ai-launcher-icon svg { width: 100%; height: 100%; display: block; }',
     '#hkscs-ai-panel {',
     '  position: fixed; right: 20px; bottom: 86px; z-index: 2147483001;',
     '  width: 410px; max-width: calc(100vw - 32px); height: 640px; max-height: calc(100vh - 110px);',
-    '  border-radius: 16px; overflow: hidden; background: #ffffff;',
-    '  box-shadow: 0 14px 44px rgba(15, 23, 42, 0.25);',
-    '  border: 1px solid #d5dde8; display: none; flex-direction: column;',
+    '  border-radius: 16px; overflow: hidden; background: #fffdf9;',
+    '  box-shadow: 0 14px 44px rgba(42, 33, 27, 0.25);',
+    '  border: 1px solid #e5dccf; display: none; flex-direction: column;',
     '}',
     '#hkscs-ai-panel.open { display: flex; }',
     '#hkscs-ai-close {',
-    '  position: absolute; top: 10px; right: 10px; z-index: 2;',
-    '  width: 30px; height: 30px; border-radius: 50%; border: none;',
-    '  background: rgba(0, 0, 0, 0.25); color: #ffffff; font-size: 18px;',
+    '  position: absolute; top: 8px; right: 8px; z-index: 2;',
+    '  width: 28px; height: 28px; border-radius: 50%; border: 1px solid #827366;',
+    '  background: #fffdf9; color: #2a211b; font-size: 16px;',
     '  line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center;',
+    '  box-shadow: 0 2px 6px rgba(42, 33, 27, 0.14);',
     '}',
-    '#hkscs-ai-close:hover { background: rgba(0, 0, 0, 0.45); }',
+    '#hkscs-ai-close:hover { background: #eef8fc; }',
+    '#hkscs-ai-close:focus-visible { outline: 2.5px solid #1c8db5; outline-offset: 2px; }',
     '#hkscs-ai-iframe { width: 100%; height: 100%; border: none; }',
     '@media (max-width: 640px) {',
     '  #hkscs-ai-panel {',
     '    inset: 0; width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh;',
     '    border-radius: 0; border: none;',
     '  }',
-    '  #hkscs-ai-launcher { right: 14px; bottom: 14px; height: 48px; padding: 0 14px; font-size: 13px; }',
+    '  #hkscs-ai-launcher { right: 14px; bottom: 14px; height: 48px; padding: 0 14px 0 10px; font-size: 13px; }',
+    '  #hkscs-ai-launcher-icon { width: 28px; height: 28px; }',
     '}'
   ].join('\\n');
   document.head.appendChild(style);
@@ -1000,17 +1669,17 @@ export function renderEmbedScript(workerOrigin) {
   var panel = document.createElement('div');
   panel.id = 'hkscs-ai-panel';
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', '香港性文化學會 AI 問答助手');
+  panel.setAttribute('aria-label', '香港性文化學會｜AI 性博士');
 
   var closeBtn = document.createElement('button');
   closeBtn.id = 'hkscs-ai-close';
   closeBtn.type = 'button';
-  closeBtn.setAttribute('aria-label', '關閉問答視窗');
+  closeBtn.setAttribute('aria-label', '關閉 AI 性博士視窗');
   closeBtn.textContent = '×';
 
   var iframe = document.createElement('iframe');
   iframe.id = 'hkscs-ai-iframe';
-  iframe.title = '香港性文化學會 AI 問答助手';
+  iframe.title = '香港性文化學會｜AI 性博士';
 
   panel.appendChild(closeBtn);
   panel.appendChild(iframe);
@@ -1019,7 +1688,7 @@ export function renderEmbedScript(workerOrigin) {
   launcher.id = 'hkscs-ai-launcher';
   launcher.type = 'button';
   launcher.setAttribute('aria-expanded', 'false');
-  launcher.innerHTML = '<span>💬</span><span>詢問學會 AI 助手</span>';
+  launcher.innerHTML = '<span id="hkscs-ai-launcher-icon" aria-hidden="true">' + FAB_LOGO + '</span><span>詢問 AI 性博士</span>';
 
   var loaded = false;
   function toggle(forceOpen) {
