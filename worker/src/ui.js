@@ -1,4 +1,10 @@
-import { APPLE_PHD_FAVICON_DATA_URI, renderApplePhdSvg } from './logo.js';
+import { HOLIDAY_GREETING_CLIENT_CODE } from './holidays.js';
+import {
+  APPLE_PHD_FAVICON_DATA_URI,
+  renderApplePhdBookshelfSvg,
+  renderApplePhdReadingSvg,
+  renderApplePhdSvg,
+} from './logo.js';
 
 const STARTER_QUESTIONS = [
   '學會最新「AI 情人」中學生調查有什麼重點？',
@@ -7,16 +13,22 @@ const STARTER_QUESTIONS = [
   '如何奉獻支持香港性文化學會？',
 ];
 
+const compactSvg = (svg) =>
+  svg
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/>\s+</g, '><')
+    .trim();
+
 export function renderStandalonePage({ isEmbed = false } = {}) {
   const starterJson = JSON.stringify(STARTER_QUESTIONS);
-  const headerLogo = renderApplePhdSvg({ size: 36, idSuffix: 'hdr', className: 'logo-svg' });
+  const headerLogo = renderApplePhdSvg({ size: 44, idSuffix: 'hdr', className: 'logo-svg' });
   const heroLogo = renderApplePhdSvg({ size: 136, idSuffix: 'hero', className: 'mascot-svg is-idle', animated: true });
-  const thinkingLogoJson = JSON.stringify(
-    renderApplePhdSvg({ size: 52, idSuffix: 'think-tpl', className: 'mascot-svg is-thinking', animated: true })
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .replace(/\s+/g, ' ')
-      .replace(/>\s+</g, '><')
-      .trim()
+  const thinkingBookLogoJson = JSON.stringify(
+    compactSvg(renderApplePhdReadingSvg({ size: 72, idSuffix: 'think-tpl', className: 'mascot-svg is-thinking is-thinking-book' }))
+  );
+  const thinkingShelfLogoJson = JSON.stringify(
+    compactSvg(renderApplePhdBookshelfSvg({ width: 92, height: 72, idSuffix: 'think-tpl', className: 'mascot-svg is-thinking is-thinking-shelf' }))
   );
 
   return `<!DOCTYPE html>
@@ -201,23 +213,25 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      border-radius: 999px;
-      background: var(--logo-halo-bg);
-      border: 1px solid var(--logo-halo-border);
-      box-shadow: var(--shadow);
-      overflow: hidden;
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      overflow: visible;
     }
 
     .logo-halo.hdr {
-      width: ${isEmbed ? '36px' : '40px'};
-      height: ${isEmbed ? '36px' : '40px'};
-      padding: 2px;
+      width: ${isEmbed ? '38px' : '44px'};
+      height: ${isEmbed ? '38px' : '44px'};
     }
 
     .logo-svg {
       display: block;
       width: 100%;
       height: 100%;
+    }
+
+    [data-theme="dark"] .logo-halo.hdr .logo-svg {
+      filter: drop-shadow(0 1px 6px rgba(255, 253, 249, 0.16));
     }
 
     .brand-text {
@@ -371,6 +385,15 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       fill: rgba(0, 0, 0, 0.35);
     }
 
+    .mascot-svg .mascot-shelf-back {
+      fill: #EADCC8;
+      transition: fill 0.25s ease;
+    }
+
+    [data-theme="dark"] .mascot-svg .mascot-shelf-back {
+      fill: #2B2722;
+    }
+
     .speech-bubble {
       position: relative;
       flex: 1;
@@ -408,6 +431,34 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       color: var(--text-primary);
       line-height: 1.35;
       min-height: 1.35em;
+    }
+
+    .holiday-greeting {
+      display: inline-flex;
+      align-items: center;
+      vertical-align: middle;
+      margin-left: 8px;
+      padding: 0;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: 0.01em;
+      color: #8A5200;
+      background: transparent;
+      border: none;
+      white-space: nowrap;
+      transition: opacity 0.28s ease, transform 0.28s ease, color 0.2s ease;
+    }
+
+    .holiday-greeting.is-hidden {
+      opacity: 0;
+      transform: translateY(2px);
+    }
+
+    [data-theme="dark"] .holiday-greeting {
+      color: #F7D488;
+      background: transparent;
+      border: none;
     }
 
     .welcome p.speech-body {
@@ -480,17 +531,124 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       animation: mascot-sway-tassel 0.65s ease-in-out infinite;
     }
 
-    /* 思考狀態（is-thinking）：微微側頭 + 雙眼往上看 */
-    .mascot-svg.is-thinking .mascot-tilt {
-      animation: mascot-think-tilt 2.2s ease-in-out infinite;
+    /* 思考狀態 A（is-thinking-book）：方案 A 捧書翻頁動畫 */
+    .mascot-svg .mascot-a-right-arm {
+      transform-origin: 292px 232px;
     }
 
-    .mascot-svg.is-thinking .mascot-eyes {
-      animation: mascot-eyes-think 2.4s ease-in-out infinite;
+    .mascot-svg .mascot-a-page-flip-1,
+    .mascot-svg .mascot-a-page-flip-2,
+    .mascot-svg .mascot-a-page-shade-1,
+    .mascot-svg .mascot-a-page-shade-2 {
+      transform-origin: 200px 286px;
     }
 
-    .mascot-svg.is-thinking .mascot-tassel {
-      animation: mascot-sway-tassel 1.6s ease-in-out infinite;
+    .mascot-svg .mascot-a-sparkle-1 {
+      transform-origin: 122px 236px;
+    }
+
+    .mascot-svg .mascot-a-sparkle-2 {
+      transform-origin: 278px 222px;
+    }
+
+    .mascot-svg.is-thinking-book .mascot-a-float {
+      animation: mascot-a-float 2.4s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-book .mascot-a-shadow {
+      animation: mascot-a-shadow 2.4s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-book .mascot-tilt {
+      animation: mascot-a-nod 3.6s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-book .mascot-eyes {
+      animation: mascot-a-eyes 3.6s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-book .mascot-tassel {
+      animation: mascot-a-tassel 2.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-book .mascot-a-right-arm {
+      animation: mascot-a-arm-turn 1.8s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-book .mascot-a-page-flip-1,
+    .mascot-svg.is-thinking-book .mascot-a-page-flip-2 {
+      animation: mascot-a-page-flip 1.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+    }
+
+    .mascot-svg.is-thinking-book .mascot-a-page-flip-2 {
+      animation-delay: -0.9s;
+    }
+
+    .mascot-svg.is-thinking-book .mascot-a-page-shade-1,
+    .mascot-svg.is-thinking-book .mascot-a-page-shade-2 {
+      animation: mascot-a-page-shade 1.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+    }
+
+    .mascot-svg.is-thinking-book .mascot-a-page-shade-2 {
+      animation-delay: -0.9s;
+    }
+
+    .mascot-svg.is-thinking-book .mascot-a-sparkle-1 {
+      animation: mascot-a-sparkle 2.1s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-book .mascot-a-sparkle-2 {
+      animation: mascot-a-sparkle 2.1s ease-in-out infinite;
+      animation-delay: -1.05s;
+    }
+
+    /* 思考狀態 B（is-thinking-shelf）：方案 B 書櫃找書動畫 */
+    .mascot-svg .mascot-b-pull-book {
+      transform-origin: 185px 190px;
+    }
+
+    .mascot-svg .mascot-b-top-peek {
+      transform-origin: 132px 104px;
+    }
+
+    .mascot-svg .mascot-b-left-arm {
+      transform-origin: 126px 226px;
+    }
+
+    .mascot-svg .mascot-b-right-arm {
+      transform-origin: 292px 212px;
+    }
+
+    .mascot-svg.is-thinking-shelf .mascot-tilt {
+      animation: mascot-b-lean 3.6s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-shelf .mascot-eyes {
+      animation: mascot-b-eyes 3.6s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-shelf .mascot-tassel {
+      animation: mascot-b-tassel 3.6s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-shelf .mascot-b-pull-book {
+      animation: mascot-b-book-slide 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    .mascot-svg.is-thinking-shelf .mascot-b-top-peek {
+      animation: mascot-b-top-peek 3.6s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-shelf .mascot-b-left-arm {
+      animation: mascot-b-arm-reach 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    .mascot-svg.is-thinking-shelf .mascot-b-right-arm {
+      animation: mascot-b-mag-scan 3.6s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-shelf .mascot-b-shadow {
+      animation: mascot-b-shadow 3.6s ease-in-out infinite;
     }
 
     @keyframes mascot-breathe {
@@ -529,23 +687,128 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       50% { transform: rotate(7deg); }
     }
 
-    @keyframes mascot-think-tilt {
-      0%, 100% { transform: rotate(-5deg) translateY(0); }
-      50% { transform: rotate(-9deg) translateY(-3px); }
+    @keyframes mascot-b-lean {
+      0%, 100% { transform: rotate(-2deg) translateX(0px); }
+      28% { transform: rotate(-7deg) translateX(-7px); }
+      52% { transform: rotate(-5.5deg) translateX(-4px); }
+      74% { transform: rotate(-2deg) translateX(0px); }
     }
 
-    @keyframes mascot-eyes-think {
-      0%, 100% { transform: translate(2.5px, -4.5px); }
-      50% { transform: translate(4px, -5.5px); }
+    @keyframes mascot-b-eyes {
+      0%, 100% { transform: translate(-4.5px, -3px); }
+      25% { transform: translate(-5px, 1px); }
+      50% { transform: translate(-3.5px, 2px); }
+      75% { transform: translate(-4.5px, -5px); }
+    }
+
+    @keyframes mascot-b-tassel {
+      0%, 100% { transform: rotate(-4deg); }
+      30% { transform: rotate(9deg); }
+      60% { transform: rotate(-6deg); }
+    }
+
+    @keyframes mascot-b-book-slide {
+      0%, 14% { transform: translateX(0px) rotate(0deg); }
+      34% { transform: translateX(38px) rotate(8deg); }
+      58% { transform: translateX(38px) rotate(8deg); }
+      78%, 100% { transform: translateX(0px) rotate(0deg); }
+    }
+
+    @keyframes mascot-b-top-peek {
+      0%, 62%, 100% { transform: translateY(0px) rotate(0deg); }
+      74% { transform: translateY(-7px) rotate(-4deg); }
+      86% { transform: translateY(0px) rotate(0deg); }
+    }
+
+    @keyframes mascot-b-arm-reach {
+      0%, 14% { transform: rotate(0deg) translateX(0px); }
+      34% { transform: rotate(22deg) translateX(-14px); }
+      58% { transform: rotate(16deg) translateX(-8px); }
+      78%, 100% { transform: rotate(0deg) translateX(0px); }
+    }
+
+    @keyframes mascot-b-mag-scan {
+      0%, 100% { transform: rotate(-10deg) translateY(0px); }
+      32% { transform: rotate(-22deg) translateY(-10px); }
+      60% { transform: rotate(-4deg) translateY(6px); }
+    }
+
+    @keyframes mascot-a-float {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+
+    @keyframes mascot-a-shadow {
+      0%, 100% { transform: scaleX(1); opacity: 1; }
+      50% { transform: scaleX(0.93); opacity: 0.85; }
+    }
+
+    @keyframes mascot-a-nod {
+      0%, 100% { transform: rotate(-1.5deg) translateY(0px); }
+      50% { transform: rotate(1.8deg) translateY(2px); }
+    }
+
+    @keyframes mascot-a-eyes {
+      0% { transform: translate(-3.5px, 4.5px); }
+      38% { transform: translate(3.5px, 4.5px); }
+      50% { transform: translate(-3.2px, 5.2px); }
+      88% { transform: translate(3.5px, 5.2px); }
+      100% { transform: translate(-3.5px, 4.5px); }
+    }
+
+    @keyframes mascot-a-tassel {
+      0%, 100% { transform: rotate(-5deg); }
+      50% { transform: rotate(7deg); }
+    }
+
+    @keyframes mascot-a-arm-turn {
+      0%, 100% { transform: rotate(0deg); }
+      28% { transform: rotate(-11deg); }
+      52% { transform: rotate(-4deg); }
+      75% { transform: rotate(2deg); }
+    }
+
+    @keyframes mascot-a-page-flip {
+      0% { transform: scaleX(1) skewY(0deg) translateY(0px); opacity: 0; }
+      10% { transform: scaleX(1) skewY(0deg) translateY(0px); opacity: 1; }
+      35% { transform: scaleX(0.45) skewY(-12deg) translateY(-4px); opacity: 1; }
+      50% { transform: scaleX(0.06) skewY(-16deg) translateY(-6px); opacity: 0.96; }
+      66% { transform: scaleX(-0.45) skewY(12deg) translateY(-4px); opacity: 1; }
+      90% { transform: scaleX(-0.98) skewY(0deg) translateY(0px); opacity: 1; }
+      100% { transform: scaleX(-0.98) skewY(0deg) translateY(0px); opacity: 0; }
+    }
+
+    @keyframes mascot-a-page-shade {
+      0%, 12% { opacity: 0; }
+      48% { opacity: 0.22; }
+      82%, 100% { opacity: 0; }
+    }
+
+    @keyframes mascot-a-sparkle {
+      0%, 100% { opacity: 0; transform: scale(0.4) translateY(4px) rotate(0deg); }
+      50% { opacity: 0.95; transform: scale(1) translateY(-5px) rotate(18deg); }
+    }
+
+    @keyframes mascot-b-shadow {
+      0%, 100% { transform: scaleX(1); opacity: 1; }
+      35% { transform: scaleX(1.04) translateX(-4px); opacity: 0.92; }
     }
 
     .thinking-mascot {
       flex-shrink: 0;
-      width: 52px;
-      height: 52px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
+    }
+
+    .thinking-mascot.is-book {
+      width: 72px;
+      height: 72px;
+    }
+
+    .thinking-mascot.is-shelf {
+      width: 92px;
+      height: 72px;
     }
 
     .thinking-mascot .mascot-svg {
@@ -561,7 +824,11 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         animation: none !important;
         transition: none !important;
       }
-      .mascot-svg .mascot-mouth-open {
+      .mascot-svg .mascot-mouth-open,
+      .mascot-svg .mascot-a-page-flip-1,
+      .mascot-svg .mascot-a-page-flip-2,
+      .mascot-svg .mascot-a-sparkle-1,
+      .mascot-svg .mascot-a-sparkle-2 {
         opacity: 0 !important;
       }
       .mascot-svg .mascot-mouth-smile {
@@ -807,9 +1074,17 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
     .typing {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 12px;
       color: var(--text-secondary);
       font-size: 13.5px;
+    }
+
+    .typing-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      line-height: 1.45;
     }
 
     .dots {
@@ -1035,8 +1310,19 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         gap: 8px;
       }
       .logo-halo.hdr {
-        width: 34px;
-        height: 34px;
+        width: 38px;
+        height: 38px;
+      }
+      .thinking-mascot.is-book {
+        width: 64px;
+        height: 64px;
+      }
+      .thinking-mascot.is-shelf {
+        width: 80px;
+        height: 63px;
+      }
+      .typing {
+        gap: 10px;
       }
       .brand-title {
         display: flex;
@@ -1109,8 +1395,57 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         border-bottom: none;
       }
       .welcome h1.speech-title {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 2px 6px;
         font-size: 18px;
         margin-bottom: 5px;
+      }
+      .holiday-greeting {
+        margin-left: 0;
+        margin-top: 2px;
+        padding: 0;
+        font-size: 12.5px;
+        line-height: 1.25;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .welcome.has-holiday {
+        margin: 4px auto 8px;
+        padding: 11px 13px;
+      }
+      .welcome.has-holiday .welcome-hero {
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .welcome.has-holiday .mascot-stage {
+        width: 80px;
+        height: 80px;
+      }
+      .welcome.has-holiday .speech-bubble {
+        padding: 10px 12px;
+      }
+      .welcome.has-holiday h1.speech-title {
+        font-size: 17px;
+        margin-bottom: 4px;
+      }
+      .welcome.has-holiday p.speech-body {
+        font-size: 13px;
+        line-height: 1.46;
+        min-height: 4.38em;
+      }
+      .welcome.has-holiday .starter-label {
+        margin-bottom: 6px;
+      }
+      .welcome.has-holiday .starter-grid {
+        gap: 6px;
+      }
+      .welcome.has-holiday .starter-btn {
+        padding: 8px 11px;
+        font-size: 13px;
+        line-height: 1.32;
       }
       .welcome p.speech-body {
         font-size: 13.5px;
@@ -1187,7 +1522,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         <button id="sendBtn" type="submit" class="send-btn">發問</button>
       </form>
       <div class="meta-row">
-        <div class="disclaimer">AI 回答僅供參考，詳情請以學會原文為準。對話將匿名記錄以改善系統，請勿輸入真實姓名或聯絡電話。</div>
+        <div class="disclaimer">AI 回答僅供參考，詳情請以學會原文為準。請勿輸入真實姓名或聯絡電話。</div>
         <div id="charCount" class="char-count">0 / 500</div>
       </div>
     </div>
@@ -1196,7 +1531,11 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
   <script>
     (function () {
       const STARTERS = ${starterJson};
-      const THINKING_LOGO_TPL = ${thinkingLogoJson};
+      const THINKING_VARIANTS = [
+        { key: 'book', cls: 'is-book', tpl: ${thinkingBookLogoJson} },
+        { key: 'shelf', cls: 'is-shelf', tpl: ${thinkingShelfLogoJson} },
+      ];
+      let nextThinkingIdx = Math.floor(Math.random() * THINKING_VARIANTS.length);
       const chatScroll = document.getElementById('chatScroll');
       const welcomeCard = document.getElementById('welcomeCard');
       const heroMascotWrap = document.getElementById('heroMascotWrap');
@@ -1249,6 +1588,25 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
 
       let sessionId = getOrCreateSessionId();
 
+      // === 節慶自動祝福語（香港時間 Asia/Hong_Kong，支援 ?previewDate=YYYY-MM-DD）===
+      ${HOLIDAY_GREETING_CLIENT_CODE}
+
+      function resolveHolidayGreeting() {
+        try {
+          var params = new URLSearchParams(window.location.search);
+          var preview = (params.get('previewDate') || '').trim();
+          if (/^\\d{4}-\\d{2}-\\d{2}$/.test(preview)) {
+            return getHolidayGreeting(preview);
+          }
+        } catch (e) {}
+        return getHolidayGreeting(new Date());
+      }
+
+      const HOLIDAY_TEXT = resolveHolidayGreeting();
+      if (HOLIDAY_TEXT && welcomeCard) {
+        welcomeCard.classList.add('has-holiday');
+      }
+
       // === 歡迎對話氣泡打字機效果與 SVG 狀態同步 ===
       const HEADING_SEGMENTS = [
         { text: '你好，我是 ', cls: '' },
@@ -1269,6 +1627,14 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         svg.classList.add(state);
       }
 
+      function createHolidayBadge(hidden) {
+        if (!HOLIDAY_TEXT) return null;
+        var badge = document.createElement('span');
+        badge.className = 'holiday-greeting' + (hidden ? ' is-hidden' : '');
+        badge.textContent = HOLIDAY_TEXT;
+        return badge;
+      }
+
       function renderHeadingFull() {
         welcomeHeading.textContent = '';
         HEADING_SEGMENTS.forEach(function (seg) {
@@ -1281,6 +1647,10 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
             welcomeHeading.appendChild(document.createTextNode(seg.text));
           }
         });
+        var badge = createHolidayBadge(false);
+        if (badge) {
+          welcomeHeading.appendChild(badge);
+        }
       }
 
       function finishIntroImmediately() {
@@ -1317,6 +1687,10 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           }
           return { node: node, text: seg.text, len: seg.text.length };
         });
+        var holidayBadge = createHolidayBadge(true);
+        if (holidayBadge) {
+          welcomeHeading.appendChild(holidayBadge);
+        }
 
         welcomeIntro.textContent = '';
         var headingTotal = headingNodes.reduce(function (acc, item) {
@@ -1337,11 +1711,17 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
               segItem.node.nodeValue = segItem.text.slice(0, take);
               remaining -= take;
             }
+            if (pos === headingTotal && holidayBadge) {
+              holidayBadge.classList.remove('is-hidden');
+            }
           } else {
             if (pos === headingTotal + 1) {
               headingNodes.forEach(function (segItem) {
                 segItem.node.nodeValue = segItem.text;
               });
+              if (holidayBadge) {
+                holidayBadge.classList.remove('is-hidden');
+              }
             }
             welcomeIntro.textContent = INTRO_TEXT.slice(0, pos - headingTotal);
           }
@@ -1524,16 +1904,20 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       }
 
       function appendLoadingBubble() {
+        var variant = THINKING_VARIANTS[nextThinkingIdx];
+        nextThinkingIdx = (nextThinkingIdx + 1) % THINKING_VARIANTS.length;
         thinkSeq += 1;
-        var thinkSvg = THINKING_LOGO_TPL.replace(/apple-body-clip-think-tpl/g, 'apple-body-clip-think-' + thinkSeq);
+        var thinkSvg = variant.tpl.replace(/apple-body-clip-think-tpl/g, 'apple-body-clip-think-' + thinkSeq);
         const row = document.createElement('div');
         row.className = 'msg-row ai';
         const bubble = document.createElement('div');
         bubble.className = 'bubble';
         bubble.innerHTML =
-          '<div class="typing"><span class="thinking-mascot" aria-hidden="true">' +
+          '<div class="typing"><span class="thinking-mascot ' +
+          variant.cls +
+          '" aria-hidden="true">' +
           thinkSvg +
-          '</span><div class="dots"><span></span><span></span><span></span></div><span>正在檢索香港性文化學會資料庫…</span></div>';
+          '</span><span class="typing-status"><div class="dots"><span></span><span></span><span></span></div><span>正在檢索香港性文化學會資料庫…</span></span></div>';
         row.appendChild(bubble);
         messagesEl.appendChild(row);
         scrollToBottom();

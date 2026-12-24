@@ -150,6 +150,292 @@ export function renderApplePhdSvg({ size = 40, idSuffix = 'main', className = ''
 }
 
 /**
+ * 方案 A：查詢資料庫時的「捧書翻頁」動畫 SVG（viewBox 0 0 400 400）
+ * - 使用 apple-body-clip-${idSuffix} 與 appendLoadingBubble() 既有去重邏輯相容
+ * - 由 CSS .mascot-svg.is-thinking-book 驅動書頁翻動、眼神閱讀掃視與星光飄浮動畫
+ */
+export function renderApplePhdReadingSvg({ size = 72, idSuffix = 'think-tpl', className = '' } = {}) {
+  const clipId = `apple-body-clip-${idSuffix}`;
+  const cls = className ? ` class="${className}"` : '';
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="${size}" height="${size}" role="img" aria-label="AI 性博士正在翻書檢索資料庫"${cls}>
+  <defs>
+    <clipPath id="${clipId}">
+      <path d="M 200 144 C 178 114, 118 112, 98 166 C 78 220, 96 300, 146 318 C 168 326, 188 318, 200 310 C 212 318, 232 326, 254 318 C 304 300, 322 220, 302 166 C 282 112, 222 114, 200 144 Z" />
+    </clipPath>
+  </defs>
+
+  <!-- 底部極簡扁平陰影 -->
+  <ellipse class="mascot-shadow mascot-a-shadow" cx="200" cy="364" rx="64" ry="8.5" fill="#ECE6E6" />
+
+  <g class="mascot-a-float">
+    <g class="mascot-tilt">
+      <!-- 雙腳 -->
+      <g stroke="#6B4C35" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M 178 314 L 178 353 L 187 353" />
+        <path d="M 222 314 L 222 351 L 231 351" />
+      </g>
+
+      <!-- 果梗 -->
+      <path d="M 206 140 C 212 114, 224 92, 242 82 C 248 79, 254 84, 250 90 C 236 100, 222 118, 214 142 Z" fill="#6B4C35" />
+
+      <!-- 蘋果主體 -->
+      <path d="M 200 144 C 178 114, 118 112, 98 166 C 78 220, 96 300, 146 318 C 168 326, 188 318, 200 310 C 212 318, 232 326, 254 318 C 304 300, 322 220, 302 166 C 282 112, 222 114, 200 144 Z" fill="#FFF9F9" />
+      <ellipse cx="200" cy="264" rx="88" ry="62" fill="#FDE2E7" clip-path="url(#${clipId})" />
+      <path d="M 200 144 C 178 114, 118 112, 98 166 C 78 220, 96 300, 146 318 C 168 326, 188 318, 200 310 C 212 318, 232 326, 254 318 C 304 300, 322 220, 302 166 C 282 112, 222 114, 200 144 Z" fill="none" stroke="#B82924" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
+
+      <!-- 經典交叉雙藍絲帶 -->
+      <path d="M 42 284 C 95 240, 180 250, 245 234 C 295 222, 330 202, 360 170 C 340 214, 304 238, 248 252 C 182 268, 102 258, 42 284 Z" fill="#49B9DF" />
+      <path d="M 44 206 C 104 188, 166 218, 224 244 C 278 268, 322 272, 362 254 C 326 286, 274 286, 214 260 C 156 234, 102 204, 44 206 Z" fill="#82DAF2" />
+
+      <!-- 可愛臉部表情 + 眼鏡 -->
+      <ellipse cx="151" cy="199" rx="10" ry="6" fill="#F9B4C1" />
+      <ellipse cx="249" cy="199" rx="10" ry="6" fill="#F9B4C1" />
+      <g class="mascot-eyes">
+        <circle cx="176" cy="181" r="4.5" fill="#4A3222" />
+        <circle cx="224" cy="181" r="4.5" fill="#4A3222" />
+      </g>
+      <path d="M 194 195 Q 200 203 206 195" stroke="#4A3222" stroke-width="3.6" stroke-linecap="round" fill="none" />
+      <g stroke="#26384E" stroke-width="3.6" fill="none" stroke-linecap="round">
+        <circle cx="176" cy="181" r="15" fill="#FFFFFF" fill-opacity="0.28" />
+        <circle cx="224" cy="181" r="15" fill="#FFFFFF" fill-opacity="0.28" />
+        <path d="M 191 181 Q 200 176 209 181" />
+        <path d="M 161 179 L 154 177" />
+        <path d="M 239 179 L 246 177" />
+      </g>
+      <path d="M 168 174 L 173 170" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.9" />
+      <path d="M 216 174 L 221 170" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.9" />
+
+      <!-- 博士方帽 -->
+      <g transform="translate(154, 108) rotate(-18)">
+        <path d="M -30 4 L -26 24 C -10 31, 10 31, 26 24 L 30 4 Z" fill="#1D2C3F" />
+        <polygon points="0,-24 58,2 0,24 -58,2" fill="#2A3F5A" />
+        <polygon points="0,-24 58,2 0,0 -58,2" fill="#344E6E" />
+        <circle cx="0" cy="0" r="4.5" fill="#F4B942" />
+        <g class="mascot-tassel">
+          <path d="M 0 0 Q -26 4 -44 18 L -46 42" stroke="#F4B942" stroke-width="3.2" stroke-linecap="round" fill="none" />
+          <circle cx="-46" cy="43" r="3.5" fill="#E0A128" />
+          <path d="M -49 45 L -52 57 L -40 57 L -43 45 Z" fill="#F4B942" />
+        </g>
+      </g>
+
+      <!-- 捧在身前的精裝書（x: 112..288, y: 242..328，中脊 x=200） -->
+      <g class="mascot-a-book">
+        <path d="M 112 252 Q 156 242 200 256 Q 244 242 288 252 L 288 320 Q 244 310 200 326 Q 156 310 112 320 Z" fill="#0D7496" stroke="#084D65" stroke-width="3.2" stroke-linejoin="round" />
+        <path d="M 118 255 Q 158 246 200 259 Q 242 246 282 255" fill="none" stroke="#49B9DF" stroke-width="2.5" stroke-linecap="round" />
+        <path d="M 118 310 Q 159 300 200 315 Q 241 300 282 310 L 282 317 Q 241 308 200 322 Q 159 308 118 317 Z" fill="#E6DAC6" />
+        <path d="M 118 248 Q 159 238 200 252 L 200 315 Q 159 301 118 310 Z" fill="#FFFDF8" stroke="#D5C8B2" stroke-width="2" stroke-linejoin="round" />
+        <path d="M 200 252 Q 241 238 282 248 L 282 310 Q 241 301 200 315 Z" fill="#FFFDF8" stroke="#D5C8B2" stroke-width="2" stroke-linejoin="round" />
+        <g stroke="#C2D1DF" stroke-width="3" stroke-linecap="round">
+          <line x1="132" y1="262" x2="184" y2="266" />
+          <line x1="132" y1="274" x2="186" y2="278" />
+          <line x1="132" y1="286" x2="180" y2="289" />
+          <line x1="132" y1="298" x2="170" y2="300" />
+        </g>
+        <g stroke="#C2D1DF" stroke-width="3" stroke-linecap="round">
+          <line x1="216" y1="266" x2="268" y2="262" />
+          <line x1="214" y1="278" x2="268" y2="274" />
+          <line x1="220" y1="289" x2="268" y2="286" />
+          <line x1="230" y1="300" x2="268" y2="298" />
+        </g>
+        <path d="M 200 252 L 200 326" stroke="#084D65" stroke-width="4" stroke-linecap="round" />
+        <path d="M 200 252 L 200 315" stroke="#D5C8B2" stroke-width="1.5" />
+
+        <!-- 翻頁 1 -->
+        <g class="mascot-a-page-flip-1">
+          <path d="M 200 252 Q 241 238 281 248 L 281 309 Q 241 300 200 314 Z" fill="#FFFDF8" stroke="#CBBCA4" stroke-width="2.2" stroke-linejoin="round" />
+          <g stroke="#B3C6D6" stroke-width="2.8" stroke-linecap="round">
+            <line x1="216" y1="266" x2="266" y2="262" />
+            <line x1="214" y1="278" x2="266" y2="274" />
+            <line x1="220" y1="290" x2="262" y2="286" />
+          </g>
+          <path class="mascot-a-page-shade-1" d="M 200 252 Q 241 238 281 248 L 281 309 Q 241 300 200 314 Z" fill="#0D7496" />
+        </g>
+
+        <!-- 翻頁 2（錯開半拍） -->
+        <g class="mascot-a-page-flip-2">
+          <path d="M 200 252 Q 241 238 281 248 L 281 309 Q 241 300 200 314 Z" fill="#FFF9EE" stroke="#CBBCA4" stroke-width="2.2" stroke-linejoin="round" />
+          <g stroke="#B3C6D6" stroke-width="2.8" stroke-linecap="round">
+            <line x1="216" y1="266" x2="266" y2="262" />
+            <line x1="214" y1="278" x2="264" y2="275" />
+            <line x1="222" y1="290" x2="258" y2="287" />
+          </g>
+          <path class="mascot-a-page-shade-2" d="M 200 252 Q 241 238 281 248 L 281 309 Q 241 300 200 314 Z" fill="#0D7496" />
+        </g>
+      </g>
+
+      <!-- 左手扶住左書邊 -->
+      <g>
+        <path d="M 104 236 Q 94 264 114 284" stroke="#6B4C35" stroke-width="6.5" stroke-linecap="round" fill="none" />
+        <circle cx="116" cy="284" r="6.2" fill="#6B4C35" />
+      </g>
+
+      <!-- 右手配合翻頁輕輕撥動書角 -->
+      <g class="mascot-a-right-arm">
+        <path d="M 294 234 Q 306 258 288 278" stroke="#6B4C35" stroke-width="6.5" stroke-linecap="round" fill="none" />
+        <circle cx="286" cy="278" r="6.2" fill="#6B4C35" />
+      </g>
+
+      <!-- 兩顆輕盈飄浮的四角星光 -->
+      <path class="mascot-a-sparkle-1" d="M 122 224 L 125 233 L 134 236 L 125 239 L 122 248 L 119 239 L 110 236 L 119 233 Z" fill="#49B9DF" />
+      <path class="mascot-a-sparkle-2" d="M 278 212 L 280.5 219.5 L 288 222 L 280.5 224.5 L 278 232 L 275.5 224.5 L 268 222 L 275.5 219.5 Z" fill="#F4B942" />
+    </g>
+  </g>
+</svg>`;
+}
+
+/**
+ * 方案 B：查詢資料庫時的「書櫃找書」動畫 SVG（viewBox 0 0 460 360）
+ * - 使用 apple-body-clip-${idSuffix} 與 appendLoadingBubble() 既有去重邏輯相容
+ * - 由 CSS .mascot-svg.is-thinking 驅動書本抽出、放大鏡掃視、雙眼搜尋與探身動畫
+ */
+export function renderApplePhdBookshelfSvg({ width = 92, height = 72, idSuffix = 'think-tpl', className = '' } = {}) {
+  const clipId = `apple-body-clip-${idSuffix}`;
+  const cls = className ? ` class="${className}"` : '';
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 360" width="${width}" height="${height}" role="img" aria-label="AI 性博士正在書櫃檢索資料庫"${cls}>
+  <defs>
+    <clipPath id="${clipId}">
+      <path d="M 200 144 C 178 114, 118 112, 98 166 C 78 220, 96 300, 146 318 C 168 326, 188 318, 200 310 C 212 318, 232 326, 254 318 C 304 300, 322 220, 302 166 C 282 112, 222 114, 200 144 Z" />
+    </clipPath>
+  </defs>
+
+  <!-- 地面極簡陰影 -->
+  <ellipse class="mascot-shadow" cx="114" cy="332" rx="92" ry="9" fill="#ECE6E6" />
+  <ellipse class="mascot-shadow mascot-b-shadow" cx="308" cy="322" rx="58" ry="8" fill="#ECE6E6" />
+
+  <!-- 扁平木質書櫃（x: 18..208, y: 34..326） -->
+  <g>
+    <rect x="28" y="320" width="16" height="12" rx="3" fill="#8C633E" />
+    <rect x="182" y="320" width="16" height="12" rx="3" fill="#8C633E" />
+    <rect x="18" y="34" width="190" height="290" rx="10" fill="#C89F74" stroke="#A67B52" stroke-width="4" />
+    <rect class="mascot-shelf-back" x="30" y="50" width="166" height="78" rx="4" fill="#EADCC8" />
+    <rect class="mascot-shelf-back" x="30" y="142" width="166" height="78" rx="4" fill="#EADCC8" />
+    <rect class="mascot-shelf-back" x="30" y="234" width="166" height="76" rx="4" fill="#EADCC8" />
+    <rect x="28" y="128" width="170" height="10" rx="2" fill="#A67B52" />
+    <rect x="28" y="220" width="170" height="10" rx="2" fill="#A67B52" />
+
+    <!-- 第一層書脊（其中一本會微微探頭） -->
+    <g>
+      <rect x="38" y="64" width="20" height="64" rx="2.5" fill="#2A3F5A" />
+      <rect x="38" y="76" width="20" height="5" fill="#82DAF2" opacity="0.7" />
+      <rect x="61" y="72" width="18" height="56" rx="2.5" fill="#B82924" />
+      <rect x="61" y="88" width="18" height="4" fill="#FDE2E7" opacity="0.75" />
+      <rect x="82" y="62" width="22" height="66" rx="2.5" fill="#F4B942" />
+      <rect x="82" y="108" width="22" height="5" fill="#FFF6DF" opacity="0.75" />
+      <rect x="107" y="76" width="16" height="52" rx="2.5" fill="#5E9E8A" />
+      <g class="mascot-b-top-peek">
+        <rect x="126" y="66" width="20" height="62" rx="2.5" fill="#49B9DF" />
+        <rect x="126" y="79" width="20" height="5" fill="#FFF9F9" opacity="0.85" />
+      </g>
+      <rect x="151" y="70" width="24" height="58" rx="2.5" fill="#D9B68C" transform="rotate(9 163 128)" />
+    </g>
+
+    <!-- 第二層書脊（含動態抽出書本） -->
+    <g>
+      <rect x="38" y="156" width="22" height="64" rx="2.5" fill="#5E9E8A" />
+      <rect x="38" y="170" width="22" height="5" fill="#E8F5F0" opacity="0.75" />
+      <rect x="63" y="164" width="18" height="56" rx="2.5" fill="#D9B68C" />
+      <rect x="84" y="154" width="20" height="66" rx="2.5" fill="#2A3F5A" />
+      <rect x="84" y="198" width="20" height="5" fill="#F4B942" opacity="0.85" />
+      <rect x="107" y="162" width="20" height="58" rx="2.5" fill="#B82924" />
+      <rect x="107" y="175" width="20" height="5" fill="#FFF9F9" opacity="0.65" />
+      <rect x="130" y="168" width="18" height="52" rx="2.5" fill="#F4B942" />
+      <g class="mascot-b-pull-book">
+        <rect x="151" y="152" width="26" height="68" rx="3" fill="#49B9DF" stroke="#0D7496" stroke-width="2.5" />
+        <rect x="152" y="168" width="24" height="6" fill="#F4B942" />
+        <rect x="152" y="198" width="24" height="4" fill="#FFFDF8" opacity="0.85" />
+        <path d="M 162 152 L 162 140 L 168 145 L 174 140 L 174 152 Z" fill="#C83228" />
+      </g>
+    </g>
+
+    <!-- 第三層書脊 -->
+    <g>
+      <rect x="38" y="248" width="24" height="62" rx="2.5" fill="#B82924" />
+      <rect x="38" y="264" width="24" height="5" fill="#FDE2E7" opacity="0.7" />
+      <rect x="65" y="256" width="18" height="54" rx="2.5" fill="#49B9DF" />
+      <rect x="86" y="244" width="22" height="66" rx="2.5" fill="#D9B68C" />
+      <rect x="111" y="252" width="20" height="58" rx="2.5" fill="#2A3F5A" />
+      <rect x="111" y="268" width="20" height="5" fill="#82DAF2" opacity="0.7" />
+      <rect x="134" y="246" width="20" height="64" rx="2.5" fill="#5E9E8A" />
+      <rect x="158" y="258" width="22" height="52" rx="2.5" fill="#F4B942" transform="rotate(-7 169 310)" />
+    </g>
+  </g>
+
+  <!-- 右側 AI 性博士（等比縮小並向右放置，朝書櫃微探身） -->
+  <g transform="translate(155, 22) scale(0.76)">
+    <g class="mascot-tilt">
+      <!-- 雙腳 -->
+      <g stroke="#6B4C35" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M 178 314 L 178 353 L 187 353" />
+        <path d="M 222 314 L 222 351 L 231 351" />
+      </g>
+
+      <!-- 右手拿放大鏡上下掃視 -->
+      <g class="mascot-b-right-arm">
+        <path d="M 294 212 Q 324 202 336 176" stroke="#6B4C35" stroke-width="7.2" stroke-linecap="round" fill="none" />
+        <g transform="translate(338, 170) rotate(-32)">
+          <rect x="-4" y="0" width="8" height="28" rx="4" fill="#6B4C35" />
+          <circle cx="0" cy="-22" r="24" fill="#FFFFFF" fill-opacity="0.48" stroke="#26384E" stroke-width="6" />
+          <path d="M -11 -31 A 15 15 0 0 1 8 -34" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" opacity="0.95" />
+        </g>
+        <circle cx="336" cy="176" r="6.2" fill="#6B4C35" />
+      </g>
+
+      <!-- 果梗 -->
+      <path d="M 206 140 C 212 114, 224 92, 242 82 C 248 79, 254 84, 250 90 C 236 100, 222 118, 214 142 Z" fill="#6B4C35" />
+
+      <!-- 蘋果主體 -->
+      <path d="M 200 144 C 178 114, 118 112, 98 166 C 78 220, 96 300, 146 318 C 168 326, 188 318, 200 310 C 212 318, 232 326, 254 318 C 304 300, 322 220, 302 166 C 282 112, 222 114, 200 144 Z" fill="#FFF9F9" />
+      <ellipse cx="200" cy="264" rx="88" ry="62" fill="#FDE2E7" clip-path="url(#${clipId})" />
+      <path d="M 200 144 C 178 114, 118 112, 98 166 C 78 220, 96 300, 146 318 C 168 326, 188 318, 200 310 C 212 318, 232 326, 254 318 C 304 300, 322 220, 302 166 C 282 112, 222 114, 200 144 Z" fill="none" stroke="#B82924" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
+
+      <!-- 經典交叉雙藍絲帶 -->
+      <path d="M 42 284 C 95 240, 180 250, 245 234 C 295 222, 330 202, 360 170 C 340 214, 304 238, 248 252 C 182 268, 102 258, 42 284 Z" fill="#49B9DF" />
+      <path d="M 44 206 C 104 188, 166 218, 224 244 C 278 268, 322 272, 362 254 C 326 286, 274 286, 214 260 C 156 234, 102 204, 44 206 Z" fill="#82DAF2" />
+
+      <!-- 左手伸向書櫃配合抽書 -->
+      <g class="mascot-b-left-arm">
+        <path d="M 126 226 Q 74 218 28 216" stroke="#6B4C35" stroke-width="7.2" stroke-linecap="round" fill="none" />
+        <circle cx="24" cy="216" r="6.8" fill="#6B4C35" />
+      </g>
+
+      <!-- 可愛臉部表情 + 眼鏡 -->
+      <ellipse cx="151" cy="199" rx="10" ry="6" fill="#F9B4C1" />
+      <ellipse cx="249" cy="199" rx="10" ry="6" fill="#F9B4C1" />
+      <g class="mascot-eyes">
+        <circle cx="176" cy="181" r="4.5" fill="#4A3222" />
+        <circle cx="224" cy="181" r="4.5" fill="#4A3222" />
+      </g>
+      <path d="M 194 195 Q 200 203 206 195" stroke="#4A3222" stroke-width="3.6" stroke-linecap="round" fill="none" />
+      <g stroke="#26384E" stroke-width="3.6" fill="none" stroke-linecap="round">
+        <circle cx="176" cy="181" r="15" fill="#FFFFFF" fill-opacity="0.28" />
+        <circle cx="224" cy="181" r="15" fill="#FFFFFF" fill-opacity="0.28" />
+        <path d="M 191 181 Q 200 176 209 181" />
+        <path d="M 161 179 L 154 177" />
+        <path d="M 239 179 L 246 177" />
+      </g>
+      <path d="M 168 174 L 173 170" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.9" />
+      <path d="M 216 174 L 221 170" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.9" />
+
+      <!-- 博士方帽 -->
+      <g transform="translate(154, 108) rotate(-18)">
+        <path d="M -30 4 L -26 24 C -10 31, 10 31, 26 24 L 30 4 Z" fill="#1D2C3F" />
+        <polygon points="0,-24 58,2 0,24 -58,2" fill="#2A3F5A" />
+        <polygon points="0,-24 58,2 0,0 -58,2" fill="#344E6E" />
+        <circle cx="0" cy="0" r="4.5" fill="#F4B942" />
+        <g class="mascot-tassel">
+          <path d="M 0 0 Q -26 4 -44 18 L -46 42" stroke="#F4B942" stroke-width="3.2" stroke-linecap="round" fill="none" />
+          <circle cx="-46" cy="43" r="3.5" fill="#E0A128" />
+          <path d="M -49 45 L -52 57 L -40 57 L -43 45 Z" fill="#F4B942" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>`;
+}
+
+/**
  * 壓縮後的 SVG Data URI，供瀏覽器分頁 <link rel="icon"> 使用
  */
 const COMPACT_FAVICON_SVG = renderApplePhdSvg({ size: 64, idSuffix: 'fav', animated: false })
