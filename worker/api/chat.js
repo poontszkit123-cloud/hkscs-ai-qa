@@ -1,6 +1,9 @@
+import crypto from 'node:crypto';
+import { waitUntil } from '@vercel/functions';
 import { queryGeminiFileSearch } from '../src/gemini.js';
 import { readJsonBody, setCorsHeaders } from '../src/http.js';
 import { checkRateLimit } from '../src/rate-limit.js';
+import { getSessionCounters, isValidSessionId, logQaRecord } from '../src/supabase.js';
 
 const MAX_QUESTION_LENGTH = 500;
 const MAX_HISTORY_TURNS = 6; // 最多保留最近 6 輪（12 則訊息）
@@ -21,6 +24,35 @@ function sanitizeHistory(rawHistory) {
     }));
 
   return valid.slice(-(MAX_HISTORY_TURNS * 2));
+}
+
+function scheduleBackground(promise) {
+  try {
+    if (typeof waitUntil === 'function') {
+      waitUntil(promise);
+      return;
+    }
+  } catch {
+    // 非 Vercel runtime 時直接退回不阻塞背景執行
+  }
+  promise.catch((err) => {
+    console.warn('[background] task failed:', err?.message || err);
+  });
+}
+
+/**
+ * 根據 AI 判斷與累計個人問題次數決定是否觸發轉介卡片：
+ * - isCrisis === true：立即觸發緊急危機支援（不等第 6 條）
+ * - isPersonal && needsStaff：第 6 條觸發，之後每隔 3 條（第 9、12…條）再次顯示
+ */
+export function evaluateHandoff({ isPersonal, needsStaff, isCrisis, personalTurnCount }) {
+  if (isCrisis) {
+    return { type: 'crisis' };
+  }
+  if (isPersonal && needsStaff && personalTurnCount >= 6 && (personalTurnCount - 6) % 3 === 0) {
+    return { type: 'staff' };
+  }
+  return null;
 }
 
 export default async function handler(req, res) {
@@ -68,19 +100,70 @@ export default async function handler(req, res) {
   }
 
   const history = sanitizeHistory(body?.history);
+  const rawSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+  const sessionId = isValidSessionId(rawSessionId) ? rawSessionId : crypto.randomUUID();
+  const clientPersonalCount = Math.max(0, Math.floor(Number(body?.clientPersonalCount) || 0));
+
   const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.1-flash-lite';
   const storeName = process.env.FILE_SEARCH_STORE_NAME || '';
+  const supabaseUrl = process.env.SUPABASE_URL || '';
+  const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
   try {
-    const result = await queryGeminiFileSearch({
-      apiKey: process.env.GEMINI_API_KEY,
-      model,
-      fallbackModel,
-      storeName,
-      message,
-      history,
+    // 並行呼叫 Gemini 與讀取資料庫 session 計數，避免額外等待延遲
+    const [result, dbCounters] = await Promise.all([
+      queryGeminiFileSearch({
+        apiKey: process.env.GEMINI_API_KEY,
+        model,
+        fallbackModel,
+        storeName,
+        message,
+        history,
+      }),
+      getSessionCounters({
+        supabaseUrl,
+        serviceRoleKey: supabaseServiceRoleKey,
+        sessionId,
+      }),
+    ]);
+
+    const prevTurn = dbCounters ? dbCounters.turnNumber : Math.floor(history.length / 2);
+    const prevPersonal = dbCounters ? dbCounters.personalTurnCount : clientPersonalCount;
+
+    const isPersonal = Boolean(result.meta?.is_personal);
+    const needsStaff = Boolean(result.meta?.needs_staff);
+    const isCrisis = Boolean(result.meta?.is_crisis);
+
+    const turnNumber = prevTurn + 1;
+    const personalTurnCount = prevPersonal + (isPersonal ? 1 : 0);
+
+    const handoff = evaluateHandoff({
+      isPersonal,
+      needsStaff,
+      isCrisis,
+      personalTurnCount,
     });
+    const handoffTriggered = Boolean(handoff);
+
+    // 背景非同步寫入 Supabase（自動遮蔽 PII、不記錄 IP、絕不阻塞用戶回覆）
+    scheduleBackground(
+      logQaRecord({
+        supabaseUrl,
+        serviceRoleKey: supabaseServiceRoleKey,
+        record: {
+          session_id: sessionId,
+          turn_number: turnNumber,
+          personal_turn_count: personalTurnCount,
+          question: message,
+          answer_summary: result.answer,
+          sources: result.sources,
+          is_personal: isPersonal,
+          handoff_triggered: handoffTriggered,
+          model_used: result.model,
+        },
+      })
+    );
 
     res.status(200).json({
       answer: result.answer,
@@ -89,6 +172,11 @@ export default async function handler(req, res) {
       region: process.env.VERCEL_REGION || 'local',
       finishReason: result.finishReason,
       blocked: result.blocked,
+      sessionId,
+      turnNumber,
+      personalTurnCount,
+      isPersonal,
+      handoff,
       rateLimit: {
         remaining: rateResult.remaining,
         limit: rateResult.limit,

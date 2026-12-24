@@ -919,10 +919,97 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
     }
 
     .disclaimer {
-      line-height: 1.4;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      line-height: 1.45;
+    }
+
+    /* 轉介學會同工卡片 & 緊急危機支援卡片 */
+    .handoff-card {
+      margin-top: 14px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1.5px solid var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--text-primary);
+      font-size: 13.5px;
+      line-height: 1.6;
+    }
+
+    .handoff-card.is-crisis {
+      border-color: var(--status-error-border);
+      background: var(--status-error-bg);
+      color: var(--status-error-text);
+    }
+
+    .handoff-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 6px;
+      color: var(--link-color);
+    }
+
+    .handoff-card.is-crisis .handoff-title {
+      color: var(--status-error-text);
+    }
+
+    .handoff-desc {
+      margin: 0 0 10px;
+      color: var(--text-primary);
+    }
+
+    .handoff-card.is-crisis .handoff-desc {
+      color: var(--status-error-text);
+    }
+
+    .handoff-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .handoff-list li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px;
+    }
+
+    .handoff-card a {
+      color: var(--link-color);
+      font-weight: 600;
+      text-decoration: underline;
+    }
+
+    .handoff-card.is-crisis a {
+      color: var(--status-error-text);
+    }
+
+    .handoff-hotlines {
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--status-error-border);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+    }
+
+    .handoff-hotlines-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--status-error-text);
+      margin-bottom: 6px;
+    }
+
+    .handoff-divider {
+      margin: 10px 0 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      opacity: 0.9;
     }
 
     .char-count {
@@ -1100,7 +1187,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         <button id="sendBtn" type="submit" class="send-btn">發問</button>
       </form>
       <div class="meta-row">
-        <div class="disclaimer">AI 回答僅供參考，詳情請以學會原文為準</div>
+        <div class="disclaimer">AI 回答僅供參考，詳情請以學會原文為準。對話將匿名記錄以改善系統，請勿輸入真實姓名或聯絡電話。</div>
         <div id="charCount" class="char-count">0 / 500</div>
       </div>
     </div>
@@ -1128,6 +1215,39 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       let history = [];
       let isLoading = false;
       let thinkSeq = 0;
+      let personalTurnCount = 0;
+
+      // === 匿名 Session ID（僅存於 sessionStorage，按「新對話」時重置）===
+      function generateSessionId() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+          return window.crypto.randomUUID();
+        }
+        return 'sess-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+      }
+
+      function getOrCreateSessionId() {
+        try {
+          var existing = sessionStorage.getItem('hkscs-session-id');
+          if (existing && /^[a-zA-Z0-9_-]{8,100}$/.test(existing)) {
+            return existing;
+          }
+          var created = generateSessionId();
+          sessionStorage.setItem('hkscs-session-id', created);
+          return created;
+        } catch (e) {
+          return generateSessionId();
+        }
+      }
+
+      function resetSessionId() {
+        var created = generateSessionId();
+        try {
+          sessionStorage.setItem('hkscs-session-id', created);
+        } catch (e) {}
+        return created;
+      }
+
+      let sessionId = getOrCreateSessionId();
 
       // === 歡迎對話氣泡打字機效果與 SVG 狀態同步 ===
       const HEADING_SEGMENTS = [
@@ -1420,7 +1540,48 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         return row;
       }
 
-      function appendAiMessage(answer, sources, isError) {
+      function buildHandoffCard(handoff) {
+        if (!handoff || (handoff.type !== 'staff' && handoff.type !== 'crisis')) {
+          return null;
+        }
+        var isCrisis = handoff.type === 'crisis';
+        var card = document.createElement('div');
+        card.className = 'handoff-card' + (isCrisis ? ' is-crisis' : '');
+        card.setAttribute('role', isCrisis ? 'alert' : 'note');
+
+        if (isCrisis) {
+          card.innerHTML =
+            '<div class="handoff-title"><span aria-hidden="true">🆘</span><span>如你正面對即時危機，請立即尋求 24 小時免費專業支援</span></div>' +
+            '<p class="handoff-desc">你並不孤單，現在就可以聯絡受過訓練的專業輔導人員傾談：</p>' +
+            '<div class="handoff-hotlines">' +
+            '<div class="handoff-hotlines-title">香港 24 小時緊急支援熱線</div>' +
+            '<ul class="handoff-list">' +
+            '<li><strong>撒瑪利亞防止自殺會：</strong><a href="tel:23892222">2389 2222</a></li>' +
+            '<li><strong>社會福利署熱線：</strong><a href="tel:23432255">2343 2255</a></li>' +
+            '</ul>' +
+            '</div>' +
+            '<div class="handoff-divider">香港性文化學會同工聯絡方式：</div>' +
+            '<ul class="handoff-list">' +
+            '<li><strong>電話：</strong><a href="tel:31651858">3165 1858</a>（辦公時間：星期一至五 上午 9:00 – 下午 6:00）</li>' +
+            '<li><strong>WhatsApp：</strong><a href="https://wa.me/85252001161" target="_blank" rel="noopener noreferrer">5200 1161 ↗</a></li>' +
+            '<li><strong>電郵：</strong><a href="mailto:info@scs.org.hk">info@scs.org.hk</a></li>' +
+            '<li><strong>聯絡頁面：</strong><a href="https://blog.scs.org.hk/%E8%81%AF%E7%B5%A1%E6%88%91%E5%80%91/" target="_blank" rel="noopener noreferrer">前往學會聯絡我們 ↗</a></li>' +
+            '</ul>';
+        } else {
+          card.innerHTML =
+            '<div class="handoff-title"><span aria-hidden="true">🤝</span><span>歡迎與香港性文化學會同工聯絡</span></div>' +
+            '<p class="handoff-desc">感受到你對這個議題有很多深入的思考與關心。AI 的回覆始終有限，如果你希望有真人同行、進一步傾談或尋求合適支援，歡迎直接聯絡香港性文化學會的同工：</p>' +
+            '<ul class="handoff-list">' +
+            '<li><strong>電話：</strong><a href="tel:31651858">3165 1858</a>（辦公時間：星期一至五 上午 9:00 – 下午 6:00）</li>' +
+            '<li><strong>WhatsApp：</strong><a href="https://wa.me/85252001161" target="_blank" rel="noopener noreferrer">5200 1161 ↗</a></li>' +
+            '<li><strong>電郵：</strong><a href="mailto:info@scs.org.hk">info@scs.org.hk</a></li>' +
+            '<li><strong>聯絡頁面：</strong><a href="https://blog.scs.org.hk/%E8%81%AF%E7%B5%A1%E6%88%91%E5%80%91/" target="_blank" rel="noopener noreferrer">前往學會聯絡我們 ↗</a></li>' +
+            '</ul>';
+        }
+        return card;
+      }
+
+      function appendAiMessage(answer, sources, isError, handoff) {
         const row = document.createElement('div');
         row.className = 'msg-row ai' + (isError ? ' error' : '');
         const bubble = document.createElement('div');
@@ -1478,6 +1639,13 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           bubble.appendChild(srcBox);
         }
 
+        if (!isError && handoff) {
+          var handoffCard = buildHandoffCard(handoff);
+          if (handoffCard) {
+            bubble.appendChild(handoffCard);
+          }
+        }
+
         if (!isError && answer) {
           const actions = document.createElement('div');
           actions.className = 'msg-actions';
@@ -1531,6 +1699,8 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
             body: JSON.stringify({
               message: text,
               history: history.slice(-12),
+              sessionId: sessionId,
+              clientPersonalCount: personalTurnCount,
             }),
           });
 
@@ -1538,9 +1708,18 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           loadingRow.remove();
 
           if (!res.ok) {
-            appendAiMessage(data.error || '系統暫時未能回應，請稍後再試。', [], true);
+            appendAiMessage(data.error || '系統暫時未能回應，請稍後再試。', [], true, null);
           } else {
-            appendAiMessage(data.answer, data.sources || [], false);
+            if (typeof data.personalTurnCount === 'number') {
+              personalTurnCount = data.personalTurnCount;
+            }
+            if (data.sessionId) {
+              sessionId = data.sessionId;
+              try {
+                sessionStorage.setItem('hkscs-session-id', sessionId);
+              } catch (e) {}
+            }
+            appendAiMessage(data.answer, data.sources || [], false, data.handoff || null);
             history.push({ role: 'user', text: text });
             history.push({ role: 'model', text: data.answer });
             if (history.length > 12) {
@@ -1549,7 +1728,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           }
         } catch (err) {
           loadingRow.remove();
-          appendAiMessage('網絡連線失敗，請檢查網絡後再試。', [], true);
+          appendAiMessage('網絡連線失敗，請檢查網絡後再試。', [], true, null);
         } finally {
           isLoading = false;
           sendBtn.disabled = false;
@@ -1584,6 +1763,8 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       resetBtn.addEventListener('click', function () {
         if (isLoading) return;
         history = [];
+        personalTurnCount = 0;
+        sessionId = resetSessionId();
         messagesEl.innerHTML = '';
         welcomeCard.style.display = '';
         inputEl.value = '';

@@ -171,6 +171,44 @@ async function callGenerateContentWithRetry({ apiKey, model, payload, maxRetries
   throw lastError;
 }
 
+const DEFAULT_META = {
+  is_personal: false,
+  needs_staff: false,
+  is_crisis: false,
+};
+
+/**
+ * 解析並徹底移除模型回覆結尾的 <!--HKSCS_META:{...}--> 隱藏標記（絕不顯示給用戶）
+ */
+export function parseAndStripMeta(rawText) {
+  const text = String(rawText || '');
+  let meta = { ...DEFAULT_META };
+
+  const metaRegex = /<!--\s*HKSCS_META\s*:\s*(\{[\s\S]*?\})\s*-->/gi;
+  let match;
+  while ((match = metaRegex.exec(text)) !== null) {
+    try {
+      const parsed = JSON.parse(match[1]);
+      meta = {
+        is_personal: Boolean(parsed?.is_personal),
+        needs_staff: Boolean(parsed?.needs_staff),
+        is_crisis: Boolean(parsed?.is_crisis),
+      };
+    } catch {
+      // 忽略格式異常的 JSON，維持預設 false
+    }
+  }
+
+  // 移除完整標記、外層可能誤加的程式碼反引號，以及截斷未閉合的尾部標記
+  const cleanText = text
+    .replace(/`{0,3}\s*<!--\s*HKSCS_META\s*:\s*\{[\s\S]*?\}\s*-->\s*`{0,3}/gi, '')
+    .replace(/<!--\s*HKSCS_META[\s\S]*$/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return { cleanText, meta };
+}
+
 /**
  * 透過 fetch() 呼叫 Gemini REST API + File Search Tool
  */
@@ -259,6 +297,7 @@ export async function queryGeminiFileSearch({
       answer:
         '很抱歉，你的提問觸發了模型的安全限制，系統未能處理此問題。如你正在查詢香港性文化學會的性教育或學術資料，請嘗試以較客觀、中性或學術的字眼重新發問，或直接聯絡學會（info@scs.org.hk／WhatsApp 5200 1161）。',
       sources: [],
+      meta: { ...DEFAULT_META },
       model: usedModel,
       finishReason: `BLOCKED:${blockReason}`,
       blocked: true,
@@ -268,11 +307,13 @@ export async function queryGeminiFileSearch({
   const candidate = data?.candidates?.[0];
   const finishReason = candidate?.finishReason || 'UNKNOWN';
   const parts = candidate?.content?.parts || [];
-  const answerText = parts
+  const rawAnswerText = parts
     .filter((p) => typeof p?.text === 'string' && !p.thought)
     .map((p) => p.text)
     .join('')
     .trim();
+
+  const { cleanText: answerText, meta } = parseAndStripMeta(rawAnswerText);
 
   if (!answerText) {
     if (finishReason === 'SAFETY' || finishReason === 'PROHIBITED_CONTENT') {
@@ -280,6 +321,7 @@ export async function queryGeminiFileSearch({
         answer:
           '很抱歉，此回覆未能通過安全過濾。請嘗試改用較客觀或學術的字眼提問，或直接瀏覽香港性文化學會網站（https://blog.scs.org.hk/）及聯絡同工（info@scs.org.hk／WhatsApp 5200 1161）。',
         sources: [],
+        meta: { ...DEFAULT_META },
         model: usedModel,
         finishReason,
         blocked: true,
@@ -290,6 +332,7 @@ export async function queryGeminiFileSearch({
       answer:
         '學會資料庫暫未收錄這方面的直接文章，或系統暫時未能整理回覆。建議你直接聯絡香港性文化學會（電郵：info@scs.org.hk／WhatsApp：5200 1161）查詢。',
       sources: [],
+      meta: { ...DEFAULT_META },
       model: usedModel,
       finishReason,
       blocked: false,
@@ -301,6 +344,7 @@ export async function queryGeminiFileSearch({
   return {
     answer: answerText,
     sources,
+    meta,
     model: usedModel,
     finishReason,
     blocked: false,
