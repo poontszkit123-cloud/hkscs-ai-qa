@@ -126,3 +126,254 @@ export async function logQaRecord({ supabaseUrl, serviceRoleKey, record }) {
     return false;
   }
 }
+
+function parseContentRangeCount(contentRange) {
+  const m = String(contentRange || '').match(/\/(\d+)$/);
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * 依據關鍵字、香港日期範圍與快速篩選條件組合 PostgREST 查詢參數
+ */
+export function buildQaLogFilterParams({ q = '', from = '', to = '', filter = 'all' } = {}) {
+  const params = new URLSearchParams();
+
+  const keyword = String(q || '')
+    .trim()
+    .replace(/[*%,()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (keyword) {
+    params.set('question', `ilike.*${keyword}*`);
+  }
+
+  const fromDate = String(from || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) {
+    const startUtc = new Date(`${fromDate}T00:00:00+08:00`);
+    if (!Number.isNaN(startUtc.getTime())) {
+      params.append('created_at', `gte.${startUtc.toISOString()}`);
+    }
+  }
+
+  const toDate = String(to || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(toDate)) {
+    const endUtc = new Date(`${toDate}T23:59:59.999+08:00`);
+    if (!Number.isNaN(endUtc.getTime())) {
+      params.append('created_at', `lte.${endUtc.toISOString()}`);
+    }
+  }
+
+  if (filter === 'personal') {
+    params.set('is_personal', 'eq.true');
+  } else if (filter === 'handoff') {
+    params.set('handoff_triggered', 'eq.true');
+  }
+
+  return params;
+}
+
+async function fetchExactCount({ base, key, extraParams = '' }) {
+  const query = extraParams ? `?select=id&limit=0&${extraParams}` : '?select=id&limit=0';
+  const res = await fetch(`${base}/rest/v1/qa_logs${query}`, {
+    method: 'GET',
+    headers: buildSupabaseHeaders(key, { Prefer: 'count=exact' }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Supabase count HTTP ${res.status}: ${errText.slice(0, 200)}`);
+  }
+  return parseContentRangeCount(res.headers.get('content-range'));
+}
+
+/**
+ * 極輕量查詢 qa_logs 總筆數（供 Vercel Cron 保活與統計使用）
+ */
+export async function countQaLogs({ supabaseUrl, serviceRoleKey }) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key) {
+    throw new Error('尚未設定 SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY。');
+  }
+  return fetchExactCount({ base, key });
+}
+
+/**
+ * 並行取得後台頂部 4 張數據卡片所需統計
+ */
+export async function getAdminStats({ supabaseUrl, serviceRoleKey }) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key) {
+    throw new Error('尚未設定 SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY。');
+  }
+
+  const sevenDaysAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  const [total, last7Days, personalCount, handoffCount] = await Promise.all([
+    fetchExactCount({ base, key }),
+    fetchExactCount({ base, key, extraParams: `created_at=gte.${encodeURIComponent(sevenDaysAgoIso)}` }),
+    fetchExactCount({ base, key, extraParams: 'is_personal=eq.true' }),
+    fetchExactCount({ base, key, extraParams: 'handoff_triggered=eq.true' }),
+  ]);
+
+  const personalRatio = total > 0 ? Number(((personalCount / total) * 100).toFixed(1)) : 0;
+
+  return {
+    total,
+    last7Days,
+    personalCount,
+    personalRatio,
+    handoffCount,
+  };
+}
+
+/**
+ * 分頁查詢匿名問答紀錄（預設依最新時間倒序排列）
+ */
+export async function queryQaLogs({
+  supabaseUrl,
+  serviceRoleKey,
+  q = '',
+  from = '',
+  to = '',
+  filter = 'all',
+  page = 1,
+  pageSize = 20,
+}) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key) {
+    throw new Error('尚未設定 SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY。');
+  }
+
+  const safePageSize = Math.min(100, Math.max(1, Math.floor(Number(pageSize) || 20)));
+  const safePage = Math.max(1, Math.floor(Number(page) || 1));
+  const offset = (safePage - 1) * safePageSize;
+
+  const params = buildQaLogFilterParams({ q, from, to, filter });
+  params.set(
+    'select',
+    'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,model_used'
+  );
+  params.set('order', 'created_at.desc,turn_number.desc');
+  params.set('limit', String(safePageSize));
+  params.set('offset', String(offset));
+
+  const res = await fetch(`${base}/rest/v1/qa_logs?${params.toString()}`, {
+    method: 'GET',
+    headers: buildSupabaseHeaders(key, { Prefer: 'count=exact' }),
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Supabase query HTTP ${res.status}: ${errText.slice(0, 200)}`);
+  }
+
+  const rows = await res.json();
+  const totalFiltered = parseContentRangeCount(res.headers.get('content-range'));
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / safePageSize));
+
+  return {
+    rows: Array.isArray(rows) ? rows : [],
+    totalFiltered,
+    page: safePage,
+    pageSize: safePageSize,
+    totalPages,
+  };
+}
+
+/**
+ * 依 session_id 讀取該次匿名對話的完整問答串（按 turn_number 正序排列）
+ */
+export async function getSessionThread({ supabaseUrl, serviceRoleKey, sessionId }) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key) {
+    throw new Error('尚未設定 SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY。');
+  }
+  if (!isValidSessionId(sessionId)) {
+    return [];
+  }
+
+  const params = new URLSearchParams({
+    session_id: `eq.${sessionId.trim()}`,
+    select:
+      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,model_used',
+    order: 'turn_number.asc,created_at.asc',
+  });
+
+  const res = await fetch(`${base}/rest/v1/qa_logs?${params.toString()}`, {
+    method: 'GET',
+    headers: buildSupabaseHeaders(key),
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Supabase thread HTTP ${res.status}: ${errText.slice(0, 200)}`);
+  }
+
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows : [];
+}
+
+/**
+ * 依目前篩選條件分批抓取所有紀錄供匯出 Excel 使用（上限預設 5000 筆）
+ */
+export async function queryAllQaLogsForExport({
+  supabaseUrl,
+  serviceRoleKey,
+  q = '',
+  from = '',
+  to = '',
+  filter = 'all',
+  maxRows = 5000,
+}) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key) {
+    throw new Error('尚未設定 SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY。');
+  }
+
+  const batchSize = 1000;
+  const results = [];
+  let offset = 0;
+
+  while (results.length < maxRows) {
+    const limit = Math.min(batchSize, maxRows - results.length);
+    const params = buildQaLogFilterParams({ q, from, to, filter });
+    params.set(
+      'select',
+      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,model_used'
+    );
+    params.set('order', 'created_at.desc,turn_number.desc');
+    params.set('limit', String(limit));
+    params.set('offset', String(offset));
+
+    const res = await fetch(`${base}/rest/v1/qa_logs?${params.toString()}`, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(key),
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Supabase export HTTP ${res.status}: ${errText.slice(0, 200)}`);
+    }
+
+    const batch = await res.json();
+    if (!Array.isArray(batch) || batch.length === 0) {
+      break;
+    }
+
+    results.push(...batch);
+    if (batch.length < limit) {
+      break;
+    }
+    offset += batch.length;
+  }
+
+  return results;
+}

@@ -2,13 +2,21 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["sin1"],
   "functions": {
-    "api/*.js": {
+    "api/**/*.js": {
       "maxDuration": 30
     }
   },
   "rewrites": [
     { "source": "/", "destination": "/api/page" },
     { "source": "/index.html", "destination": "/api/page" },
-    { "source": "/embed.js", "destination": "/api/embed" }
+    { "source": "/embed.js", "destination": "/api/embed" },
+    { "source": "/admin", "destination": "/api/admin/page" },
+    { "source": "/admin/", "destination": "/api/admin/page" }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/keep-alive",
+      "schedule": "0 3 * * *"
+    }
   ]
 }
