@@ -824,6 +824,10 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         animation: none !important;
         transition: none !important;
       }
+      .reply-extras {
+        transition: none !important;
+        transform: none !important;
+      }
       .mascot-svg .mascot-mouth-open,
       .mascot-svg .mascot-a-page-flip-1,
       .mascot-svg .mascot-a-page-flip-2,
@@ -936,6 +940,54 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       font-weight: 700;
       line-height: 1.4;
       flex-shrink: 0;
+    }
+
+    .md-content .stream-pending {
+      display: none !important;
+    }
+
+    .msg-row.ai .bubble.is-streaming {
+      cursor: pointer;
+    }
+
+    .stream-footer {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 8px;
+    }
+
+    .skip-stream-btn {
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 11.5px;
+      line-height: 1.4;
+      cursor: pointer;
+      transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .skip-stream-btn:hover {
+      color: var(--link-color);
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+
+    .reply-extras.is-pending {
+      display: none;
+    }
+
+    .reply-extras.is-entering {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+
+    .reply-extras.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 300ms ease, transform 300ms ease;
     }
 
     .md-content h2, .md-content h3, .md-content h4 {
@@ -1859,8 +1911,207 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         return html.join('');
       }
 
+      let activeStreamCleanup = null;
+
+      function isNearBottom(threshold) {
+        var gap = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
+        return gap <= (threshold || 64);
+      }
+
       function scrollToBottom() {
         chatScroll.scrollTop = chatScroll.scrollHeight;
+      }
+
+      function revealExtras(extrasEl, instant) {
+        if (!extrasEl) return;
+        extrasEl.classList.remove('is-pending');
+        if (instant || REDUCED_MOTION) {
+          extrasEl.classList.remove('is-entering');
+          extrasEl.classList.add('is-visible');
+          return;
+        }
+        extrasEl.classList.add('is-entering');
+        void extrasEl.offsetHeight;
+        extrasEl.classList.remove('is-entering');
+        extrasEl.classList.add('is-visible');
+      }
+
+      function animateAiReveal(contentEl, bubbleEl, extrasEl, initialStickToBottom) {
+        if (activeStreamCleanup) {
+          activeStreamCleanup(true);
+        }
+
+        if (REDUCED_MOTION) {
+          revealExtras(extrasEl, true);
+          if (initialStickToBottom) scrollToBottom();
+          return;
+        }
+
+        var entries = [];
+        var walker = document.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT, null);
+        var node;
+        var totalChars = 0;
+        while ((node = walker.nextNode())) {
+          var fullText = node.nodeValue || '';
+          if (fullText.length === 0) continue;
+          var chars = Array.from(fullText);
+          entries.push({
+            node: node,
+            fullText: fullText,
+            chars: chars,
+            revealed: false,
+          });
+          totalChars += chars.length;
+          node.nodeValue = '';
+        }
+
+        if (totalChars === 0) {
+          revealExtras(extrasEl, false);
+          if (initialStickToBottom) scrollToBottom();
+          return;
+        }
+
+        var allEls = contentEl.querySelectorAll('*');
+        for (var i = 0; i < allEls.length; i++) {
+          allEls[i].classList.add('stream-pending');
+        }
+
+        var BASE_CHARS_PER_SEC = 165;
+        var MIN_DURATION_MS = 250;
+        var MAX_DURATION_MS = 3800;
+        var targetDuration = Math.min(
+          MAX_DURATION_MS,
+          Math.max(MIN_DURATION_MS, Math.round((totalChars / BASE_CHARS_PER_SEC) * 1000))
+        );
+
+        var stickToBottom = initialStickToBottom !== false;
+        var finished = false;
+        var rafId = null;
+        var startTime = performance.now();
+        var shownCount = 0;
+        var entryIdx = 0;
+        var charOffset = 0;
+
+        var streamFooter = document.createElement('div');
+        streamFooter.className = 'stream-footer';
+        var skipBtn = document.createElement('button');
+        skipBtn.type = 'button';
+        skipBtn.className = 'skip-stream-btn';
+        skipBtn.textContent = '顯示全文';
+        streamFooter.appendChild(skipBtn);
+        bubbleEl.appendChild(streamFooter);
+        bubbleEl.classList.add('is-streaming');
+
+        function revealElementChain(textNode) {
+          var el = textNode.parentElement;
+          while (el && el !== contentEl) {
+            el.classList.remove('stream-pending');
+            var prev = el.previousElementSibling;
+            if (prev && prev.tagName === 'HR') {
+              prev.classList.remove('stream-pending');
+            }
+            el = el.parentElement;
+          }
+        }
+
+        function onScroll() {
+          if (!isNearBottom(64)) {
+            stickToBottom = false;
+          } else if (isNearBottom(36)) {
+            stickToBottom = true;
+          }
+        }
+
+        function onSkipClick(e) {
+          e.stopPropagation();
+          finishReveal(true);
+        }
+
+        function onBubbleClick(e) {
+          if (e.target && e.target.closest && e.target.closest('a, button')) {
+            return;
+          }
+          var sel = window.getSelection ? window.getSelection() : null;
+          if (sel && String(sel).length > 0) {
+            return;
+          }
+          finishReveal(true);
+        }
+
+        function finishReveal(instant) {
+          if (finished) return;
+          finished = true;
+          if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          chatScroll.removeEventListener('scroll', onScroll);
+          bubbleEl.removeEventListener('click', onBubbleClick);
+          skipBtn.removeEventListener('click', onSkipClick);
+          bubbleEl.classList.remove('is-streaming');
+          if (streamFooter.parentNode) {
+            streamFooter.parentNode.removeChild(streamFooter);
+          }
+          if (activeStreamCleanup === finishReveal) {
+            activeStreamCleanup = null;
+          }
+
+          for (var j = 0; j < entries.length; j++) {
+            entries[j].node.nodeValue = entries[j].fullText;
+          }
+          for (var k = 0; k < allEls.length; k++) {
+            allEls[k].classList.remove('stream-pending');
+          }
+
+          revealExtras(extrasEl, Boolean(instant));
+          if (stickToBottom) {
+            scrollToBottom();
+          }
+        }
+
+        function step(now) {
+          if (finished) return;
+          var elapsed = Math.max(0, now - startTime);
+          var targetCount = Math.min(
+            totalChars,
+            Math.max(1, Math.floor((elapsed / targetDuration) * totalChars))
+          );
+
+          while (shownCount < targetCount && entryIdx < entries.length) {
+            var entry = entries[entryIdx];
+            if (!entry.revealed) {
+              entry.revealed = true;
+              revealElementChain(entry.node);
+            }
+            var remainingInNode = entry.chars.length - charOffset;
+            var take = Math.min(remainingInNode, targetCount - shownCount);
+            charOffset += take;
+            shownCount += take;
+            entry.node.nodeValue = entry.chars.slice(0, charOffset).join('');
+            if (charOffset >= entry.chars.length) {
+              entry.node.nodeValue = entry.fullText;
+              entryIdx += 1;
+              charOffset = 0;
+            }
+          }
+
+          if (stickToBottom) {
+            scrollToBottom();
+          }
+
+          if (shownCount >= totalChars || elapsed >= targetDuration) {
+            finishReveal(false);
+            return;
+          }
+
+          rafId = requestAnimationFrame(step);
+        }
+
+        chatScroll.addEventListener('scroll', onScroll, { passive: true });
+        skipBtn.addEventListener('click', onSkipClick);
+        bubbleEl.addEventListener('click', onBubbleClick);
+        activeStreamCleanup = finishReveal;
+        rafId = requestAnimationFrame(step);
       }
 
       function autoResize() {
@@ -1965,11 +2216,22 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         return card;
       }
 
-      function appendAiMessage(answer, sources, isError, handoff) {
+      function appendAiMessage(answer, sources, isError, handoff, options) {
+        var shouldAnimate =
+          !isError &&
+          Boolean(answer) &&
+          (!options || options.animate !== false) &&
+          !REDUCED_MOTION;
+        var stickToBottom =
+          options && typeof options.stickToBottom === 'boolean'
+            ? options.stickToBottom
+            : isNearBottom(80);
+
         const row = document.createElement('div');
         row.className = 'msg-row ai' + (isError ? ' error' : '');
         const bubble = document.createElement('div');
         bubble.className = 'bubble';
+        let contentEl = null;
 
         if (isError) {
           const errWrap = document.createElement('div');
@@ -1984,13 +2246,18 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           errWrap.appendChild(msg);
           bubble.appendChild(errWrap);
         } else {
-          const content = document.createElement('div');
-          content.className = 'md-content';
-          content.innerHTML = renderMarkdown(answer);
-          bubble.appendChild(content);
+          contentEl = document.createElement('div');
+          contentEl.className = 'md-content';
+          contentEl.innerHTML = renderMarkdown(answer);
+          bubble.appendChild(contentEl);
         }
 
+        const extras = document.createElement('div');
+        extras.className = 'reply-extras' + (shouldAnimate ? ' is-pending' : '');
+        let hasExtras = false;
+
         if (Array.isArray(sources) && sources.length > 0) {
+          hasExtras = true;
           const srcBox = document.createElement('div');
           srcBox.className = 'sources-box';
 
@@ -2020,17 +2287,19 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           });
 
           srcBox.appendChild(list);
-          bubble.appendChild(srcBox);
+          extras.appendChild(srcBox);
         }
 
         if (!isError && handoff) {
           var handoffCard = buildHandoffCard(handoff);
           if (handoffCard) {
-            bubble.appendChild(handoffCard);
+            hasExtras = true;
+            extras.appendChild(handoffCard);
           }
         }
 
         if (!isError && answer) {
+          hasExtras = true;
           const actions = document.createElement('div');
           actions.className = 'msg-actions';
 
@@ -2055,18 +2324,35 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           });
 
           actions.appendChild(copyBtn);
-          bubble.appendChild(actions);
+          extras.appendChild(actions);
+        }
+
+        if (hasExtras) {
+          bubble.appendChild(extras);
         }
 
         row.appendChild(bubble);
         messagesEl.appendChild(row);
-        scrollToBottom();
+
+        if (shouldAnimate && contentEl) {
+          animateAiReveal(contentEl, bubble, hasExtras ? extras : null, stickToBottom);
+        } else {
+          if (hasExtras) {
+            extras.classList.add('is-visible');
+          }
+          if (stickToBottom) {
+            scrollToBottom();
+          }
+        }
       }
 
       async function sendQuestion(rawText) {
         const text = String(rawText || '').trim();
         if (!text || isLoading) return;
 
+        if (activeStreamCleanup) {
+          activeStreamCleanup(true);
+        }
         welcomeCard.style.display = 'none';
         isLoading = true;
         sendBtn.disabled = true;
@@ -2089,10 +2375,11 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           });
 
           const data = await res.json().catch(function () { return {}; });
+          var keepBottom = isNearBottom(80);
           loadingRow.remove();
 
           if (!res.ok) {
-            appendAiMessage(data.error || '系統暫時未能回應，請稍後再試。', [], true, null);
+            appendAiMessage(data.error || '系統暫時未能回應，請稍後再試。', [], true, null, { animate: false, stickToBottom: keepBottom });
           } else {
             if (typeof data.personalTurnCount === 'number') {
               personalTurnCount = data.personalTurnCount;
@@ -2103,7 +2390,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
                 sessionStorage.setItem('hkscs-session-id', sessionId);
               } catch (e) {}
             }
-            appendAiMessage(data.answer, data.sources || [], false, data.handoff || null);
+            appendAiMessage(data.answer, data.sources || [], false, data.handoff || null, { animate: true, stickToBottom: keepBottom });
             history.push({ role: 'user', text: text });
             history.push({ role: 'model', text: data.answer });
             if (history.length > 12) {
@@ -2146,6 +2433,9 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
 
       resetBtn.addEventListener('click', function () {
         if (isLoading) return;
+        if (activeStreamCleanup) {
+          activeStreamCleanup(true);
+        }
         history = [];
         personalTurnCount = 0;
         sessionId = resetSessionId();
