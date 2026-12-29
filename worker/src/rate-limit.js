@@ -21,17 +21,18 @@ function getHeader(req, name) {
 }
 
 export function getClientIp(req) {
-  const xff = getHeader(req, 'x-forwarded-for');
-  if (xff) return xff.split(',')[0].trim();
-
-  const realIp = getHeader(req, 'x-real-ip');
-  if (realIp) return realIp.trim();
-
+  // 優先信任平台層覆寫的真實客戶端 IP 標頭，避免客戶端偽造 X-Forwarded-For 左側值
   const vercelIp = getHeader(req, 'x-vercel-forwarded-for');
   if (vercelIp) return vercelIp.split(',')[0].trim();
 
   const cfIp = getHeader(req, 'cf-connecting-ip');
   if (cfIp) return cfIp.trim();
+
+  const realIp = getHeader(req, 'x-real-ip');
+  if (realIp) return realIp.trim();
+
+  const xff = getHeader(req, 'x-forwarded-for');
+  if (xff) return xff.split(',')[0].trim();
 
   return req?.socket?.remoteAddress || 'local-dev';
 }

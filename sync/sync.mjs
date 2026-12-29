@@ -478,6 +478,12 @@ async function uploadFileAndWait(ai, { file, filePath, storeName, displayName, m
           displayName,
           mimeType,
           customMetadata,
+          chunkingConfig: {
+            whiteSpaceConfig: {
+              maxTokensPerChunk: 400,
+              maxOverlapTokens: 50,
+            },
+          },
         },
       }),
     `上傳 ${displayName}`

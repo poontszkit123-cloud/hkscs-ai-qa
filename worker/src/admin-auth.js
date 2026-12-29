@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
+import { getRequestOrigin } from './http.js';
 
 export const ADMIN_COOKIE_NAME = 'hkscs_admin_session';
-export const ADMIN_SESSION_TTL_SECONDS = 86400; // 24 小時
+export const ADMIN_SECURE_COOKIE_NAME = '__Host-hkscs_admin_session';
+export const ADMIN_SESSION_TTL_SECONDS = 28800; // 8 小時工作時段
 
 function sha256Buffer(value) {
   return crypto.createHash('sha256').update(String(value || ''), 'utf8').digest();
@@ -11,6 +13,16 @@ function getSigningSecret() {
   const adminPw = process.env.ADMIN_PASSWORD || '';
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
   return sha256Buffer(`hkscs-admin-cookie-v1:${adminPw}:${serviceKey}`);
+}
+
+/**
+ * 以含秘密鹽值的 SHA-256 雜湊客戶端 IP（供資料庫防爆破統計，不存明文 IP）
+ */
+export function hashClientIp(ip) {
+  return crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`ip:${String(ip || 'unknown')}`, 'utf8')
+    .digest('hex');
 }
 
 /**
@@ -27,7 +39,7 @@ export function verifyAdminPassword(inputPassword) {
 }
 
 /**
- * 產生 HMAC-SHA256 簽章的 Session Token（預設有效期 24 小時）
+ * 產生 HMAC-SHA256 簽章的 Session Token（預設有效期 8 小時）
  */
 export function createSessionToken(ttlSeconds = ADMIN_SESSION_TTL_SECONDS) {
   const payload = {
@@ -105,16 +117,44 @@ function isSecureRequest(req) {
   return proto === 'https' || process.env.VERCEL === '1';
 }
 
+/**
+ * 同源 CSRF 防護：若請求帶 Origin 或 Referer 標頭，必須與本服務來源完全一致
+ */
+export function verifyAdminSameOrigin(req) {
+  const expectedOrigin = getRequestOrigin(req).toLowerCase();
+  const originHeader = String(req?.headers?.origin || '').trim();
+  if (originHeader) {
+    try {
+      return new URL(originHeader).origin.toLowerCase() === expectedOrigin;
+    } catch {
+      return false;
+    }
+  }
+
+  const refererHeader = String(req?.headers?.referer || '').trim();
+  if (refererHeader) {
+    try {
+      return new URL(refererHeader).origin.toLowerCase() === expectedOrigin;
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export function setAdminSessionCookie(req, res) {
   const token = createSessionToken(ADMIN_SESSION_TTL_SECONDS);
+  const secure = isSecureRequest(req);
+  const cookieName = secure ? ADMIN_SECURE_COOKIE_NAME : ADMIN_COOKIE_NAME;
   const parts = [
-    `${ADMIN_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    `${cookieName}=${encodeURIComponent(token)}`,
     'HttpOnly',
     'Path=/',
-    'SameSite=Lax',
+    'SameSite=Strict',
     `Max-Age=${ADMIN_SESSION_TTL_SECONDS}`,
   ];
-  if (isSecureRequest(req)) {
+  if (secure) {
     parts.push('Secure');
   }
   res.setHeader('Set-Cookie', parts.join('; '));
@@ -122,23 +162,34 @@ export function setAdminSessionCookie(req, res) {
 }
 
 export function clearAdminSessionCookie(req, res) {
-  const parts = [
-    `${ADMIN_COOKIE_NAME}=`,
-    'HttpOnly',
-    'Path=/',
-    'SameSite=Lax',
-    'Max-Age=0',
-  ];
-  if (isSecureRequest(req)) {
-    parts.push('Secure');
+  const secure = isSecureRequest(req);
+  const cookiesToClear = [];
+  if (secure) {
+    cookiesToClear.push(
+      `${ADMIN_SECURE_COOKIE_NAME}=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0; Secure`
+    );
+    cookiesToClear.push(
+      `${ADMIN_COOKIE_NAME}=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0; Secure`
+    );
+  } else {
+    cookiesToClear.push(
+      `${ADMIN_COOKIE_NAME}=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0`
+    );
   }
-  res.setHeader('Set-Cookie', parts.join('; '));
+  res.setHeader('Set-Cookie', cookiesToClear);
 }
 
 export function isAdminAuthenticated(req) {
   const cookies = parseCookies(req);
-  const token = cookies[ADMIN_COOKIE_NAME];
-  return verifySessionToken(token);
+  const secureToken = cookies[ADMIN_SECURE_COOKIE_NAME];
+  if (secureToken && verifySessionToken(secureToken)) {
+    return true;
+  }
+  if (!isSecureRequest(req)) {
+    const devToken = cookies[ADMIN_COOKIE_NAME];
+    return verifySessionToken(devToken);
+  }
+  return false;
 }
 
 /**

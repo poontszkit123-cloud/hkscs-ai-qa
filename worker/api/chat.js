@@ -1,16 +1,26 @@
 import crypto from 'node:crypto';
 import { waitUntil } from '@vercel/functions';
-import { queryGeminiFileSearch } from '../src/gemini.js';
+import { hashClientIp } from '../src/admin-auth.js';
+import { queryGeminiFileSearch, resolveMetadataFilter } from '../src/gemini.js';
 import {
+  CRISIS_FALLBACK_REPLY,
+  detectPotentialCrisis,
   detectPromptInjection,
   INJECTION_FIXED_REPLY,
   normalizeGuardrailFlag,
 } from '../src/guardrail.js';
 import { readJsonBody, setCorsHeaders } from '../src/http.js';
-import { checkBurstRateLimit, checkRateLimit } from '../src/rate-limit.js';
-import { getSessionCounters, isValidSessionId, logQaRecord } from '../src/supabase.js';
+import { checkBurstRateLimit, checkRateLimit, getClientIp } from '../src/rate-limit.js';
+import {
+  getDailyUsageCounts,
+  getHktDateString,
+  getSessionCounters,
+  incrementDailyUsage,
+  isValidUuidV4,
+  logQaRecord,
+} from '../src/supabase.js';
+import { getOrIssueVisitorId, getStaffSession, TIER_CONFIG } from '../src/tier-auth.js';
 
-const MAX_QUESTION_LENGTH = 600;
 const MAX_HISTORY_TURNS = 6; // 最多保留最近 6 輪（12 則訊息）
 
 function sanitizeHistory(rawHistory) {
@@ -46,13 +56,23 @@ function scheduleBackground(promise) {
 }
 
 /**
- * 根據 AI 判斷與累計個人問題次數決定是否觸發轉介卡片：
- * - isCrisis === true：立即觸發緊急危機支援（不等第 6 條）
- * - isPersonal && needsStaff：第 6 條觸發，之後每隔 3 條（第 9、12…條）再次顯示
+ * 根據 AI 判斷、身份層級與累計個人問題次數決定是否觸發轉介卡片：
+ * - isCrisis === true：立即觸發緊急危機支援（公眾與同工皆適用）
+ * - 公眾模式且 isPersonal && needsStaff：第 6 條觸發，之後每隔 3 條（第 9、12…條）再次顯示
+ * - 同工模式：不受第 6 條公眾轉介卡片打擾
  */
-export function evaluateHandoff({ isPersonal, needsStaff, isCrisis, personalTurnCount }) {
+export function evaluateHandoff({
+  isPersonal,
+  needsStaff,
+  isCrisis,
+  personalTurnCount,
+  userTier = 'public',
+}) {
   if (isCrisis) {
     return { type: 'crisis' };
+  }
+  if (userTier === 'staff') {
+    return null;
   }
   if (isPersonal && needsStaff && personalTurnCount >= 6 && (personalTurnCount - 6) % 3 === 0) {
     return { type: 'staff' };
@@ -73,10 +93,18 @@ export default async function handler(req, res) {
     return;
   }
 
+  const staffSession = getStaffSession(req);
+  const userTier = staffSession ? 'staff' : 'public';
+  const tierCfg = TIER_CONFIG[userTier];
+
   let body;
   try {
-    body = await readJsonBody(req);
-  } catch {
+    body = await readJsonBody(req, { maxBytes: 49152 });
+  } catch (err) {
+    if (err?.status === 413) {
+      res.status(413).json({ error: '請求內容過大，請精簡問題後再試。' });
+      return;
+    }
     res.status(400).json({ error: '請求格式錯誤，請提供有效的 JSON 內容。' });
     return;
   }
@@ -86,16 +114,18 @@ export default async function handler(req, res) {
     res.status(400).json({ error: '請輸入你想查詢的問題。' });
     return;
   }
-  if (message.length > MAX_QUESTION_LENGTH) {
+  if (message.length > tierCfg.maxChars) {
     res.status(400).json({
-      error: `問題長度請勿超過 ${MAX_QUESTION_LENGTH} 字（目前 ${message.length} 字）。`,
+      error: `問題長度請勿超過 ${tierCfg.maxChars} 字（目前 ${message.length} 字）。`,
+      maxChars: tierCfg.maxChars,
+      userTier,
     });
     return;
   }
 
   const history = sanitizeHistory(body?.history);
   const rawSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
-  const sessionId = isValidSessionId(rawSessionId) ? rawSessionId : crypto.randomUUID();
+  const sessionId = isValidUuidV4(rawSessionId) ? rawSessionId.toLowerCase() : crypto.randomUUID();
   const clientPersonalCount = Math.max(0, Math.floor(Number(body?.clientPersonalCount) || 0));
 
   const burstLimitPerMinute = Number(process.env.RATE_LIMIT_PER_MINUTE) || 10;
@@ -112,7 +142,8 @@ export default async function handler(req, res) {
     return;
   }
 
-  const limitPerHour = Number(process.env.RATE_LIMIT_PER_HOUR) || 25;
+  const limitPerHour =
+    userTier === 'staff' ? 150 : Number(process.env.RATE_LIMIT_PER_HOUR) || 25;
   const rateResult = await checkRateLimit(req, limitPerHour);
   if (!rateResult.allowed) {
     res.setHeader('Retry-After', String(rateResult.retryAfterSeconds));
@@ -128,8 +159,20 @@ export default async function handler(req, res) {
   const storeName = process.env.FILE_SEARCH_STORE_NAME || '';
   const supabaseUrl = process.env.SUPABASE_URL || '';
   const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  const usageDate = getHktDateString();
 
-  // 第一層零 Token 硬門檻：高風險越獄／提示詞注入不呼叫 Gemini，直接回傳固定語句並背景記錄
+  // 準備每日額度追蹤鍵（同工用 staff:<keyId>；公眾用簽章訪客 Cookie + 加鹽雜湊 IP 輔助）
+  let primaryUsageKey = '';
+  let ipUsageKey = '';
+  if (userTier === 'staff') {
+    primaryUsageKey = `staff:${staffSession.keyId}`;
+  } else {
+    const { visitorId } = getOrIssueVisitorId(req, res);
+    primaryUsageKey = `cookie:${visitorId}`;
+    ipUsageKey = `ip:${hashClientIp(getClientIp(req))}`;
+  }
+
+  // 第一層零 Token 硬門檻：高風險越獄／提示詞注入不呼叫 Gemini、亦不消耗正常每日額度
   if (detectPromptInjection(message)) {
     const dbCounters = await getSessionCounters({
       supabaseUrl,
@@ -154,6 +197,7 @@ export default async function handler(req, res) {
           is_personal: false,
           handoff_triggered: false,
           guardrail_flag: 'injection_attempt',
+          user_tier: userTier,
           model_used: 'guardrail:zero-token',
         },
       })
@@ -167,6 +211,7 @@ export default async function handler(req, res) {
       finishReason: 'GUARDRAIL_BLOCKED',
       blocked: true,
       guardrailFlag: 'injection_attempt',
+      userTier,
       sessionId,
       turnNumber,
       personalTurnCount: prevPersonal,
@@ -180,23 +225,118 @@ export default async function handler(req, res) {
     return;
   }
 
-  try {
-    // 並行呼叫 Gemini 與讀取資料庫 session 計數，避免額外等待延遲
-    const [result, dbCounters] = await Promise.all([
-      queryGeminiFileSearch({
-        apiKey: process.env.GEMINI_API_KEY,
-        model,
-        fallbackModel,
-        storeName,
-        message,
-        history,
-      }),
-      getSessionCounters({
-        supabaseUrl,
-        serviceRoleKey: supabaseServiceRoleKey,
+  // 檢查每日額度（以香港時間 00:00 重置）
+  const usageKeysToCheck = ipUsageKey ? [primaryUsageKey, ipUsageKey] : [primaryUsageKey];
+  const [usageMap, dbCounters] = await Promise.all([
+    getDailyUsageCounts({
+      supabaseUrl,
+      serviceRoleKey: supabaseServiceRoleKey,
+      usageKeys: usageKeysToCheck,
+      usageDate,
+    }),
+    getSessionCounters({
+      supabaseUrl,
+      serviceRoleKey: supabaseServiceRoleKey,
+      sessionId,
+    }),
+  ]);
+
+  const currentPrimaryUsed = usageMap[primaryUsageKey] || 0;
+  const currentIpUsed = ipUsageKey ? usageMap[ipUsageKey] || 0 : 0;
+  const overPrimary = currentPrimaryUsed >= tierCfg.dailyLimit;
+  const overIpSoft =
+    userTier === 'public' && tierCfg.ipSoftLimit > 0 && currentIpUsed >= tierCfg.ipSoftLimit;
+
+  if (overPrimary || overIpSoft) {
+    // 緊急危機例外：即使達每日上限仍立即提供香港 24 小時求助熱線
+    if (detectPotentialCrisis(message)) {
+      const prevTurn = dbCounters ? dbCounters.turnNumber : Math.floor(history.length / 2);
+      const prevPersonal = dbCounters ? dbCounters.personalTurnCount : clientPersonalCount;
+      const turnNumber = prevTurn + 1;
+
+      scheduleBackground(
+        logQaRecord({
+          supabaseUrl,
+          serviceRoleKey: supabaseServiceRoleKey,
+          record: {
+            session_id: sessionId,
+            turn_number: turnNumber,
+            personal_turn_count: prevPersonal + 1,
+            question: message,
+            answer_summary: CRISIS_FALLBACK_REPLY,
+            sources: [],
+            is_personal: true,
+            handoff_triggered: true,
+            guardrail_flag: 'normal',
+            user_tier: userTier,
+            model_used: 'guardrail:crisis-fallback',
+          },
+        })
+      );
+
+      res.status(200).json({
+        answer: CRISIS_FALLBACK_REPLY,
+        sources: [],
+        model: 'guardrail:crisis-fallback',
+        region: process.env.VERCEL_REGION || 'local',
+        finishReason: 'CRISIS_PRIORITY',
+        blocked: false,
+        guardrailFlag: 'normal',
+        userTier,
         sessionId,
-      }),
-    ]);
+        turnNumber,
+        personalTurnCount: prevPersonal + 1,
+        isPersonal: true,
+        handoff: { type: 'crisis' },
+        quota: {
+          tier: userTier,
+          label: staffSession?.label || null,
+          dailyLimit: tierCfg.dailyLimit,
+          used: currentPrimaryUsed,
+          remaining: Math.max(0, tierCfg.dailyLimit - currentPrimaryUsed),
+          maxChars: tierCfg.maxChars,
+          topK: tierCfg.topK,
+          usageDate,
+        },
+      });
+      return;
+    }
+
+    const limitMessage =
+      userTier === 'staff'
+        ? `此同工通行碼今日的提問額度已達上限（每日 ${tierCfg.dailyLimit} 次），將於香港時間午夜 00:00 重置。`
+        : overPrimary
+          ? `你今日的免費提問額度已用完（每日 ${tierCfg.dailyLimit} 次），額度將於香港時間午夜 00:00 重置。如急需查詢或支援，歡迎直接聯絡香港性文化學會（電話：3165 1858｜WhatsApp：5200 1161｜電郵：info@scs.org.hk｜網站：https://blog.scs.org.hk/）。`
+          : '偵測到目前網絡今日的總查詢量已達上限，請稍後於香港時間午夜 00:00 後再試，或直接聯絡香港性文化學會（電話：3165 1858｜WhatsApp：5200 1161｜電郵：info@scs.org.hk）。';
+
+    res.status(429).json({
+      error: limitMessage,
+      quota: {
+        tier: userTier,
+        label: staffSession?.label || null,
+        dailyLimit: tierCfg.dailyLimit,
+        used: currentPrimaryUsed,
+        remaining: Math.max(0, tierCfg.dailyLimit - currentPrimaryUsed),
+        maxChars: tierCfg.maxChars,
+        topK: tierCfg.topK,
+        usageDate,
+      },
+    });
+    return;
+  }
+
+  try {
+    const metadataFilter = resolveMetadataFilter(message);
+    const result = await queryGeminiFileSearch({
+      apiKey: process.env.GEMINI_API_KEY,
+      model,
+      fallbackModel,
+      storeName,
+      message,
+      history,
+      topK: tierCfg.topK,
+      metadataFilter,
+    });
 
     const prevTurn = dbCounters ? dbCounters.turnNumber : Math.floor(history.length / 2);
     const prevPersonal = dbCounters ? dbCounters.personalTurnCount : clientPersonalCount;
@@ -214,8 +354,34 @@ export default async function handler(req, res) {
       needsStaff,
       isCrisis,
       personalTurnCount,
+      userTier,
     });
     const handoffTriggered = Boolean(handoff);
+
+    // 原子遞增每日使用次數並回傳最新剩餘額度
+    const incPromises = [
+      incrementDailyUsage({
+        supabaseUrl,
+        serviceRoleKey: supabaseServiceRoleKey,
+        usageKey: primaryUsageKey,
+        usageDate,
+        delta: 1,
+      }),
+    ];
+    if (ipUsageKey) {
+      incPromises.push(
+        incrementDailyUsage({
+          supabaseUrl,
+          serviceRoleKey: supabaseServiceRoleKey,
+          usageKey: ipUsageKey,
+          usageDate,
+          delta: 1,
+        })
+      );
+    }
+    const [newPrimaryCount] = await Promise.all(incPromises);
+    const updatedUsed =
+      typeof newPrimaryCount === 'number' ? newPrimaryCount : currentPrimaryUsed + 1;
 
     // 背景非同步寫入 Supabase（自動遮蔽 PII、不記錄 IP、絕不阻塞用戶回覆）
     scheduleBackground(
@@ -232,6 +398,7 @@ export default async function handler(req, res) {
           is_personal: isPersonal,
           handoff_triggered: handoffTriggered,
           guardrail_flag: guardrailFlag,
+          user_tier: userTier,
           model_used: result.model,
         },
       })
@@ -245,11 +412,24 @@ export default async function handler(req, res) {
       finishReason: result.finishReason,
       blocked: result.blocked,
       guardrailFlag,
+      userTier,
+      topKUsed: result.topKUsed,
+      metadataFilterUsed: result.metadataFilterUsed,
       sessionId,
       turnNumber,
       personalTurnCount,
       isPersonal,
       handoff,
+      quota: {
+        tier: userTier,
+        label: staffSession?.label || null,
+        dailyLimit: tierCfg.dailyLimit,
+        used: updatedUsed,
+        remaining: Math.max(0, tierCfg.dailyLimit - updatedUsed),
+        maxChars: tierCfg.maxChars,
+        topK: tierCfg.topK,
+        usageDate,
+      },
       rateLimit: {
         remaining: rateResult.remaining,
         limit: rateResult.limit,
@@ -260,7 +440,6 @@ export default async function handler(req, res) {
     const status = err?.status && err.status >= 400 && err.status < 600 ? err.status : 500;
     res.status(status).json({
       error: '系統查詢知識庫時遇到暫時性錯誤，請稍後再試。',
-      detail: err?.message || String(err),
       region: process.env.VERCEL_REGION || 'local',
     });
   }

@@ -1710,6 +1710,98 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       font-weight: 600;
     }
 
+    .staff-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 12px;
+      font-size: 12px;
+      color: var(--link-color);
+      background: var(--accent-soft);
+      border-bottom: 1px solid var(--accent-border);
+    }
+
+    .staff-bar.hidden,
+    .staff-modal.hidden,
+    .staff-err.hidden {
+      display: none;
+    }
+
+    .staff-bar-exit {
+      background: transparent;
+      border: 1px solid var(--accent-border);
+      color: var(--link-color);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 11.5px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .staff-bar-exit:hover {
+      background: var(--accent-soft-hover);
+    }
+
+    .staff-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(20, 18, 16, 0.48);
+    }
+
+    .staff-modal-card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+      color: var(--text-primary);
+    }
+
+    .staff-modal-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0 0 6px;
+    }
+
+    .staff-modal-desc {
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+      margin: 0 0 12px;
+    }
+
+    .staff-input {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-control);
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 14px;
+    }
+
+    .staff-err {
+      margin-top: 8px;
+      font-size: 12.5px;
+      color: var(--status-error-text);
+    }
+
+    .staff-modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
     @media (max-width: 640px) {
       header {
         padding: 10px 12px;
@@ -1898,6 +1990,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           </div>
         </div>
         <div class="header-actions">
+          <button id="staffModeBtn" type="button" class="btn-ghost btn-theme" aria-label="同工模式" title="同工模式">🔑</button>
           <button id="themeToggle" type="button" class="btn-ghost btn-theme" aria-label="切換深色或淺色模式" title="切換深色／淺色模式">🌙</button>
           <button id="resetBtn" type="button" class="btn-ghost" title="清除目前對話重新提問">新對話</button>
           <a class="btn-ghost" href="https://blog.scs.org.hk/" target="_blank" rel="noopener noreferrer">
@@ -1906,6 +1999,10 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         </div>
       </div>
     </header>
+    <div id="staffBar" class="staff-bar hidden" role="status" aria-live="polite">
+      <span id="staffBarText">🔑 同工模式</span>
+      <button id="staffExitBtn" type="button" class="staff-bar-exit">退出</button>
+    </div>
 
     <main id="chatScroll">
       <section id="welcomeCard" class="welcome">
@@ -1940,6 +2037,21 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         <div class="disclaimer">AI 回答僅供參考，詳情請以學會原文為準。請勿輸入真實姓名或聯絡電話。</div>
         <div id="charCount" class="char-count">0 / 600</div>
       </div>
+    </div>
+  </div>
+
+  <div id="staffModal" class="staff-modal hidden" role="dialog" aria-modal="true" aria-labelledby="staffModalTitle">
+    <div class="staff-modal-card">
+      <h2 id="staffModalTitle" class="staff-modal-title">同工模式驗證</h2>
+      <p class="staff-modal-desc">輸入學會同工專用 Key 後，可解鎖每日 150 次查詢、單次 2,500 字上限及深度檢索（<code>top_k: 7</code>）。</p>
+      <form id="staffKeyForm">
+        <input id="staffKeyInput" type="password" class="staff-input" placeholder="輸入同工專用 Key" autocomplete="off" />
+        <div id="staffError" class="staff-err hidden"></div>
+        <div class="staff-modal-actions">
+          <button id="staffCancelBtn" type="button" class="btn-ghost">取消</button>
+          <button id="staffSubmitBtn" type="submit" class="send-btn" style="height:36px;padding:0 16px;font-size:13px;">驗證啟用</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -1996,19 +2108,30 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       let thinkSeq = 0;
       let personalTurnCount = 0;
 
-      // === 匿名 Session ID（僅存於 sessionStorage，按「新對話」時重置）===
+      // === 匿名 Session ID（嚴格 UUID v4，僅存於 sessionStorage，按「新對話」時重置）===
       function generateSessionId() {
         if (window.crypto && typeof window.crypto.randomUUID === 'function') {
           return window.crypto.randomUUID();
         }
-        return 'sess-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+        if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+          var bytes = new Uint8Array(16);
+          window.crypto.getRandomValues(bytes);
+          bytes[6] = (bytes[6] & 0x0f) | 0x40;
+          bytes[8] = (bytes[8] & 0x3f) | 0x80;
+          var hex = Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+          return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20);
+        }
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+          var r = (Math.random() * 16) | 0;
+          return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+        });
       }
 
       function getOrCreateSessionId() {
         try {
           var existing = sessionStorage.getItem('hkscs-session-id');
-          if (existing && /^[a-zA-Z0-9_-]{8,100}$/.test(existing)) {
-            return existing;
+          if (existing && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(existing)) {
+            return existing.toLowerCase();
           }
           var created = generateSessionId();
           sessionStorage.setItem('hkscs-session-id', created);
@@ -2502,7 +2625,109 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         rafId = requestAnimationFrame(step);
       }
 
-      const MAX_QUESTION_CHARS = 600;
+      let maxQuestionChars = 600;
+      const staffModeBtn = document.getElementById('staffModeBtn');
+      const staffBar = document.getElementById('staffBar');
+      const staffBarText = document.getElementById('staffBarText');
+      const staffExitBtn = document.getElementById('staffExitBtn');
+      const staffModal = document.getElementById('staffModal');
+      const staffKeyForm = document.getElementById('staffKeyForm');
+      const staffKeyInput = document.getElementById('staffKeyInput');
+      const staffError = document.getElementById('staffError');
+      const staffCancelBtn = document.getElementById('staffCancelBtn');
+      const staffSubmitBtn = document.getElementById('staffSubmitBtn');
+
+      function applyQuotaState(quota) {
+        if (!quota || typeof quota !== 'object') return;
+        if (typeof quota.maxChars === 'number' && quota.maxChars > 0) {
+          maxQuestionChars = quota.maxChars;
+          inputEl.setAttribute('maxlength', String(maxQuestionChars * 2));
+        }
+        if (quota.tier === 'staff') {
+          var lbl = quota.label ? String(quota.label) + ' · ' : '';
+          var rem = typeof quota.remaining === 'number' ? quota.remaining : '–';
+          var lim = typeof quota.dailyLimit === 'number' ? quota.dailyLimit : 150;
+          staffBarText.textContent = '🔑 同工模式（' + lbl + '今日剩餘 ' + rem + ' / ' + lim + ' 次）';
+          staffBar.classList.remove('hidden');
+          staffModeBtn.setAttribute('title', '同工模式（已啟用）');
+        } else {
+          staffBar.classList.add('hidden');
+          staffModeBtn.setAttribute('title', '同工模式');
+        }
+        autoResize();
+      }
+
+      async function loadQuotaStatus() {
+        try {
+          var res = await fetch('/api/auth/staff-key', { credentials: 'same-origin' });
+          if (!res.ok) return;
+          var data = await res.json().catch(function () { return null; });
+          applyQuotaState(data);
+        } catch (e) {}
+      }
+
+      function closeStaffModal() {
+        staffModal.classList.add('hidden');
+        staffError.classList.add('hidden');
+        staffKeyInput.value = '';
+      }
+
+      staffModeBtn.addEventListener('click', function () {
+        staffError.classList.add('hidden');
+        staffModal.classList.remove('hidden');
+        setTimeout(function () { staffKeyInput.focus(); }, 20);
+      });
+
+      staffCancelBtn.addEventListener('click', closeStaffModal);
+      staffModal.addEventListener('click', function (e) {
+        if (e.target === staffModal) closeStaffModal();
+      });
+
+      staffKeyForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        var keyVal = String(staffKeyInput.value || '').trim();
+        if (!keyVal) {
+          staffError.textContent = '請輸入同工專用 Key。';
+          staffError.classList.remove('hidden');
+          return;
+        }
+        staffSubmitBtn.disabled = true;
+        staffError.classList.add('hidden');
+        try {
+          var res = await fetch('/api/auth/staff-key', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ key: keyVal }),
+          });
+          var data = await res.json().catch(function () { return {}; });
+          if (!res.ok) {
+            staffError.textContent = data.error || '驗證失敗，請確認 Key 是否正確。';
+            staffError.classList.remove('hidden');
+            return;
+          }
+          applyQuotaState(data);
+          closeStaffModal();
+        } catch (err) {
+          staffError.textContent = '網絡連線失敗，請稍後再試。';
+          staffError.classList.remove('hidden');
+        } finally {
+          staffSubmitBtn.disabled = false;
+        }
+      });
+
+      staffExitBtn.addEventListener('click', async function () {
+        try {
+          var res = await fetch('/api/auth/staff-key', {
+            method: 'DELETE',
+            credentials: 'same-origin',
+          });
+          var data = await res.json().catch(function () { return null; });
+          applyQuotaState(data || { tier: 'public', maxChars: 600 });
+        } catch (e) {}
+      });
+
+      loadQuotaStatus();
 
       function autoResize() {
         inputEl.style.height = '44px';
@@ -2514,10 +2739,10 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           inputEl.style.overflowY = 'hidden';
         }
         var len = inputEl.value.length;
-        var isOver = len > MAX_QUESTION_CHARS;
+        var isOver = len > maxQuestionChars;
         charCount.textContent = isOver
-          ? '問題請勿超過 ' + MAX_QUESTION_CHARS + ' 字（' + len + ' / ' + MAX_QUESTION_CHARS + '）'
-          : len + ' / ' + MAX_QUESTION_CHARS;
+          ? '問題請勿超過 ' + maxQuestionChars + ' 字（' + len + ' / ' + maxQuestionChars + '）'
+          : len + ' / ' + maxQuestionChars;
         charCount.classList.toggle('visible', len > 300 || isOver);
         charCount.classList.toggle('is-over', isOver);
       }
@@ -2742,9 +2967,9 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       async function sendQuestion(rawText) {
         const text = String(rawText || '').trim();
         if (!text || isLoading) return;
-        if (text.length > MAX_QUESTION_CHARS) {
+        if (text.length > maxQuestionChars) {
           charCount.textContent =
-            '問題請勿超過 ' + MAX_QUESTION_CHARS + ' 字（目前 ' + text.length + ' 字）';
+            '問題請勿超過 ' + maxQuestionChars + ' 字（目前 ' + text.length + ' 字）';
           charCount.classList.add('visible', 'is-over');
           inputEl.focus();
           return;
@@ -2777,6 +3002,10 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           const data = await res.json().catch(function () { return {}; });
           var keepBottom = isNearBottom(80);
           loadingRow.remove();
+
+          if (data && data.quota) {
+            applyQuotaState(data.quota);
+          }
 
           if (!res.ok) {
             appendAiMessage(data.error || '系統暫時未能回應，請稍後再試。', [], true, null, { animate: false, stickToBottom: keepBottom });

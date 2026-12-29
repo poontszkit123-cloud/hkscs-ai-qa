@@ -575,6 +575,18 @@ export function renderAdminPage() {
       border-color: var(--badge-inject-bd);
     }
 
+    .badge-staff {
+      background: rgba(13, 116, 150, 0.14);
+      color: var(--link-color);
+      border-color: var(--accent-border);
+    }
+
+    .badge-public {
+      background: var(--bg-surface-alt);
+      color: var(--text-muted);
+      border-color: var(--border-subtle);
+    }
+
     .mobile-list {
       display: none;
       flex-direction: column;
@@ -850,6 +862,8 @@ export function renderAdminPage() {
           <button type="button" class="tab-btn" data-filter="personal">僅看個人問題</button>
           <button type="button" class="tab-btn" data-filter="handoff">僅看已觸發轉介同工</button>
           <button type="button" class="tab-btn" data-filter="guardrail">僅看離題／疑似誘導攔截</button>
+          <button type="button" class="tab-btn" data-filter="public">僅看公眾</button>
+          <button type="button" class="tab-btn" data-filter="staff">僅看同工</button>
         </div>
       </section>
 
@@ -867,6 +881,7 @@ export function renderAdminPage() {
             <thead>
               <tr>
                 <th>時間 (HKT)</th>
+                <th>身份</th>
                 <th>回合</th>
                 <th>用戶問題</th>
                 <th>AI 回覆摘要</th>
@@ -1016,6 +1031,13 @@ export function renderAdminPage() {
         dashboardView.classList.remove('hidden');
       }
 
+      function renderTierBadge(row) {
+        if (row.user_tier === 'staff') {
+          return '<span class="badge badge-staff">🔑 同工</span>';
+        }
+        return '<span class="badge badge-public">公眾</span>';
+      }
+
       function renderBadges(row) {
         var parts = [];
         if (row.guardrail_flag === 'injection_attempt') {
@@ -1056,6 +1078,7 @@ export function renderAdminPage() {
           var tr = document.createElement('tr');
           tr.innerHTML =
             '<td class="cell-time">' + escapeHtml(formatHkt(row.created_at)) + '</td>' +
+            '<td>' + renderTierBadge(row) + '</td>' +
             '<td class="cell-time">#' + Number(row.turn_number || 1) + '</td>' +
             '<td class="cell-question">' + escapeHtml(row.question || '') + '</td>' +
             '<td><div class="cell-answer">' + escapeHtml(row.answer_summary || '') + '</div></td>' +
@@ -1069,7 +1092,7 @@ export function renderAdminPage() {
           var card = document.createElement('div');
           card.className = 'm-card';
           card.innerHTML =
-            '<div class="m-top"><span>' + escapeHtml(formatHkt(row.created_at)) + '</span><span>回合 #' + Number(row.turn_number || 1) + '</span></div>' +
+            '<div class="m-top"><span>' + escapeHtml(formatHkt(row.created_at)) + '</span><span>' + renderTierBadge(row) + ' 回合 #' + Number(row.turn_number || 1) + '</span></div>' +
             '<div class="m-q">' + escapeHtml(row.question || '') + '</div>' +
             '<div class="m-a">' + escapeHtml(row.answer_summary || '') + '</div>' +
             renderBadges(row);
@@ -1155,7 +1178,7 @@ export function renderAdminPage() {
 
             card.innerHTML =
               '<div class="turn-meta">' +
-                '<span><strong>第 ' + Number(m.turn_number || 1) + ' 回合</strong> · ' + escapeHtml(formatHkt(m.created_at)) + ' · ' + escapeHtml(m.model_used || '–') + '</span>' +
+                '<span><strong>第 ' + Number(m.turn_number || 1) + ' 回合</strong> · ' + renderTierBadge(m) + ' · ' + escapeHtml(formatHkt(m.created_at)) + ' · ' + escapeHtml(m.model_used || '–') + '</span>' +
                 renderBadges(m) +
               '</div>' +
               '<div class="turn-q">' + escapeHtml(m.question || '') + '</div>' +

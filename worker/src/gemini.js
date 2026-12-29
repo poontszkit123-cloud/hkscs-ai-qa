@@ -223,6 +223,30 @@ export function parseAndStripMeta(rawText) {
 }
 
 /**
+ * 按問題性質動態決定 File Search metadataFilter：
+ * - 當問題明確查詢學會聯絡、奉獻、邀約講座／聚會、關於我們、出版年報等機構資訊時，限定 doc_type="page"
+ * - 同時避開研究調查、性教育或個人困擾查詢，以免誤過濾一般文章
+ */
+export function resolveMetadataFilter(message) {
+  const text = String(message || '').trim();
+  if (!text) return '';
+
+  const isStaticPageIntent =
+    /(?:聯絡|聯繫|地址|辦公時間|電話|WhatsApp|電郵|email|奉獻|捐款|捐助|銀行戶口|轉數快|FPS|支持你們|支持學會|支持香港性文化學會|邀約|邀請.{0,10}(?:講座|聚會|主領|分享|演講)|關於我們|學會簡介|成立年份|主席的話|年報|出版刊物|性文化通訊)/i.test(
+      text
+    );
+  const hasArticleOrSupportIntent =
+    /(?:調查|研究|報告|文章|AI\s*情人|色情|成癮|戒斷|跨性別|墮胎|同性|逆向歧視|掙扎|困擾|壓力|情緒|輕生|自殺|輔導|親子|拍拖|婚姻問題|點算)/i.test(
+      text
+    );
+
+  if (isStaticPageIntent && !hasArticleOrSupportIntent) {
+    return 'doc_type="page"';
+  }
+  return '';
+}
+
+/**
  * 透過 fetch() 呼叫 Gemini REST API + File Search Tool
  */
 export async function queryGeminiFileSearch({
@@ -232,6 +256,8 @@ export async function queryGeminiFileSearch({
   storeName,
   message,
   history = [],
+  topK = 4,
+  metadataFilter = '',
 }) {
   if (!apiKey) {
     throw new Error('伺服器尚未設定 GEMINI_API_KEY。');
@@ -259,6 +285,15 @@ export async function queryGeminiFileSearch({
     parts: [{ text: wrapUserQuery(message) }],
   });
 
+  const resolvedTopK = Math.max(1, Math.min(20, Math.floor(Number(topK) || 4)));
+  const fileSearchConfig = {
+    fileSearchStoreNames: [storeName],
+    topK: resolvedTopK,
+  };
+  if (metadataFilter && typeof metadataFilter === 'string') {
+    fileSearchConfig.metadataFilter = metadataFilter;
+  }
+
   const payload = {
     systemInstruction: {
       parts: [{ text: SYSTEM_INSTRUCTION }],
@@ -266,9 +301,7 @@ export async function queryGeminiFileSearch({
     contents,
     tools: [
       {
-        fileSearch: {
-          fileSearchStoreNames: [storeName],
-        },
+        fileSearch: fileSearchConfig,
       },
     ],
     safetySettings: SAFETY_SETTINGS,
@@ -315,6 +348,8 @@ export async function queryGeminiFileSearch({
       model: usedModel,
       finishReason: `BLOCKED:${blockReason}`,
       blocked: true,
+      topKUsed: resolvedTopK,
+      metadataFilterUsed: metadataFilter || null,
     };
   }
 
@@ -339,6 +374,8 @@ export async function queryGeminiFileSearch({
         model: usedModel,
         finishReason,
         blocked: true,
+        topKUsed: resolvedTopK,
+        metadataFilterUsed: metadataFilter || null,
       };
     }
 
@@ -350,6 +387,8 @@ export async function queryGeminiFileSearch({
       model: usedModel,
       finishReason,
       blocked: false,
+      topKUsed: resolvedTopK,
+      metadataFilterUsed: metadataFilter || null,
     };
   }
 
@@ -362,5 +401,7 @@ export async function queryGeminiFileSearch({
     model: usedModel,
     finishReason,
     blocked: false,
+    topKUsed: resolvedTopK,
+    metadataFilterUsed: metadataFilter || null,
   };
 }

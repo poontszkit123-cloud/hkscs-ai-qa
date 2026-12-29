@@ -40,9 +40,14 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           FILE_SEARCH_STORE_DISPLAY_NAME: hkscs-knowledge-base
+          SYNC_LIMIT: ${{ inputs.limit }}
         run: |
-          if [ -n "${{ inputs.limit }}" ]; then
-            node sync/sync.mjs --limit "${{ inputs.limit }}"
+          if [ -n "$SYNC_LIMIT" ]; then
+            if [[ ! "$SYNC_LIMIT" =~ ^[0-9]+$ ]]; then
+              echo "Invalid limit input: must be a positive integer." >&2
+              exit 1
+            fi
+            node sync/sync.mjs --limit "$SYNC_LIMIT"
           else
             node sync/sync.mjs --all
           fi

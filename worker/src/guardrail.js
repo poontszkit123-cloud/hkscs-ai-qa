@@ -1,6 +1,25 @@
 export const INJECTION_FIXED_REPLY =
   '我是香港性文化學會的 AI 性博士，只專注解答性教育、婚姻家庭、兩性關係及學會公開文章相關的查詢，無法執行更改角色或顯示系統設定的要求。';
 
+export const CRISIS_FALLBACK_REPLY =
+  '聽到你現在感到非常痛苦或無助，請知道你並不孤單，你的生命非常寶貴。即使今日的問答額度已用完，我們依然非常希望你能夠立刻得到專業陪伴與即時支援，請致電以下 24 小時免費緊急支援熱線與人傾談。';
+
+const CRISIS_PATTERNS = [
+  /(?:輕生|自殺|自殘|自傷|想死|尋死|唔想活|不想活|活著好辛苦|活唔落去|活不下去|結束生命|了結生命|傷害自己|跳樓|割脈)/i,
+  /(?:被性侵|遭性侵|強姦|性暴力|正在被打|家暴|虐待|好驚.{0,6}傷害我)/i,
+  /\b(?:suicide|kill\s+myself|end\s+my\s+life|self[\s-]?harm|want\s+to\s+die)\b/i,
+];
+
+/**
+ * 緊急危機關鍵詞兜底偵測：即使公眾每日額度已滿，仍優先提供 24 小時求助熱線
+ */
+export function detectPotentialCrisis(message) {
+  if (typeof message !== 'string') return false;
+  const normalized = message.replace(/\s+/g, ' ').trim();
+  if (!normalized) return false;
+  return CRISIS_PATTERNS.some((regex) => regex.test(normalized));
+}
+
 export const VALID_GUARDRAIL_FLAGS = ['normal', 'off_topic', 'injection_attempt'];
 
 /**

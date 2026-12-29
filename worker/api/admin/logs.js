@@ -72,7 +72,6 @@ export default async function handler(req, res) {
     console.error('[/api/admin/logs] Error:', err);
     res.status(500).json({
       error: '讀取問答紀錄時發生錯誤，請稍後再試。',
-      detail: err?.message || String(err),
     });
   }
 }

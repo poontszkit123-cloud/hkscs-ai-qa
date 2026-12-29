@@ -1,14 +1,22 @@
 import { normalizeGuardrailFlag } from './guardrail.js';
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+const HKID_REGEX = /(?<![A-Za-z0-9])[A-Z]{1,2}\d{6}(?:\([0-9Aa]\)|[0-9A])(?![A-Za-z0-9])/g;
+const CN_MOBILE_REGEX = /(?:\+?86[\s-]?)?(?<!\d)1[3-9]\d{9}(?!\d)/g;
+const INTL_PHONE_REGEX = /\+\d{1,3}[\s-]?\d{2,4}[\s-]?\d{3,4}[\s-]?\d{3,4}(?!\d)/g;
 const HK_PHONE_REGEX = /(?:\+?852[\s-]?)?(?<!\d)[2-9]\d{3}[\s-]?\d{4}(?!\d)/g;
 
 /**
- * 匿名遮蔽個人識別資訊（PII）：將 Email 與香港 8 位電話號碼替換為 [已隱藏]
+ * 匿名遮蔽個人識別資訊（PII）：Email、香港身份證、香港電話、內地手機與國際電話皆替換為 [已隱藏]
  */
 export function maskPII(text) {
   if (typeof text !== 'string' || !text) return '';
-  return text.replace(EMAIL_REGEX, '[已隱藏]').replace(HK_PHONE_REGEX, '[已隱藏]');
+  return text
+    .replace(EMAIL_REGEX, '[已隱藏]')
+    .replace(HKID_REGEX, '[已隱藏]')
+    .replace(CN_MOBILE_REGEX, '[已隱藏]')
+    .replace(INTL_PHONE_REGEX, '[已隱藏]')
+    .replace(HK_PHONE_REGEX, '[已隱藏]');
 }
 
 /**
@@ -34,10 +42,119 @@ function getBaseUrl(supabaseUrl) {
 }
 
 /**
- * 驗證 session_id 格式（僅允許英數、底線與連字號，長度 8–100）
+ * 嚴格驗證 RFC 4122 UUID v4（用於新對話 sessionId，防止任意短字串碰撞或污染對話串）
+ */
+export function isValidUuidV4(value) {
+  return (
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.trim())
+  );
+}
+
+/**
+ * 驗證 session_id 格式（相容既有後台歷史紀錄查詢：英數、底線與連字號，長度 8–100）
  */
 export function isValidSessionId(sessionId) {
   return typeof sessionId === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(sessionId.trim());
+}
+
+/**
+ * 取得香港時間（Asia/Hong_Kong）日期字串 YYYY-MM-DD
+ */
+export function getHktDateString(date = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Hong_Kong',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+/**
+ * 查詢指定多個 usage_key 在今日（HKT）的已使用次數 Map
+ */
+export async function getDailyUsageCounts({
+  supabaseUrl,
+  serviceRoleKey,
+  usageKeys = [],
+  usageDate = getHktDateString(),
+}) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  const result = {};
+  for (const uk of usageKeys) {
+    result[uk] = 0;
+  }
+  if (!base || !key || usageKeys.length === 0) {
+    return result;
+  }
+
+  try {
+    const inList = usageKeys.map((k) => `"${String(k).replace(/"/g, '')}"`).join(',');
+    const url =
+      `${base}/rest/v1/daily_usage` +
+      `?usage_date=eq.${encodeURIComponent(usageDate)}` +
+      `&usage_key=in.(${encodeURIComponent(inList)})` +
+      `&select=usage_key,request_count`;
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(key),
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.warn('[supabase] getDailyUsageCounts HTTP', res.status, errText.slice(0, 200));
+      return result;
+    }
+    const rows = await res.json();
+    if (Array.isArray(rows)) {
+      for (const r of rows) {
+        result[r.usage_key] = Math.max(0, Number(r.request_count) || 0);
+      }
+    }
+    return result;
+  } catch (err) {
+    console.warn('[supabase] getDailyUsageCounts failed:', err?.message || err);
+    return result;
+  }
+}
+
+/**
+ * 原子遞增每日使用次數（透過 Supabase RPC increment_daily_usage）
+ */
+export async function incrementDailyUsage({
+  supabaseUrl,
+  serviceRoleKey,
+  usageKey,
+  usageDate = getHktDateString(),
+  delta = 1,
+}) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key || !usageKey) return null;
+
+  try {
+    const res = await fetch(`${base}/rest/v1/rpc/increment_daily_usage`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(key),
+      body: JSON.stringify({
+        p_usage_key: String(usageKey),
+        p_usage_date: usageDate,
+        p_delta: Math.max(0, Math.floor(Number(delta) || 1)),
+      }),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.warn('[supabase] incrementDailyUsage HTTP', res.status, errText.slice(0, 200));
+      return null;
+    }
+    const count = await res.json();
+    return typeof count === 'number' ? count : null;
+  } catch (err) {
+    console.warn('[supabase] incrementDailyUsage failed:', err?.message || err);
+    return null;
+  }
 }
 
 /**
@@ -107,6 +224,7 @@ export async function logQaRecord({ supabaseUrl, serviceRoleKey, record }) {
       is_personal: Boolean(record.is_personal),
       handoff_triggered: Boolean(record.handoff_triggered),
       guardrail_flag: normalizeGuardrailFlag(record.guardrail_flag),
+      user_tier: record.user_tier === 'staff' ? 'staff' : 'public',
       model_used: record.model_used ? String(record.model_used) : null,
     };
 
@@ -172,6 +290,10 @@ export function buildQaLogFilterParams({ q = '', from = '', to = '', filter = 'a
     params.set('handoff_triggered', 'eq.true');
   } else if (filter === 'guardrail') {
     params.set('guardrail_flag', 'in.(off_topic,injection_attempt)');
+  } else if (filter === 'public') {
+    params.set('user_tier', 'eq.public');
+  } else if (filter === 'staff') {
+    params.set('user_tier', 'eq.staff');
   }
 
   return params;
@@ -259,7 +381,7 @@ export async function queryQaLogs({
   const params = buildQaLogFilterParams({ q, from, to, filter });
   params.set(
     'select',
-    'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,model_used'
+    'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,user_tier,model_used'
   );
   params.set('order', 'created_at.desc,turn_number.desc');
   params.set('limit', String(safePageSize));
@@ -305,7 +427,7 @@ export async function getSessionThread({ supabaseUrl, serviceRoleKey, sessionId 
   const params = new URLSearchParams({
     session_id: `eq.${sessionId.trim()}`,
     select:
-      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,model_used',
+      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,user_tier,model_used',
     order: 'turn_number.asc,created_at.asc',
   });
 
@@ -351,7 +473,7 @@ export async function queryAllQaLogsForExport({
     const params = buildQaLogFilterParams({ q, from, to, filter });
     params.set(
       'select',
-      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,model_used'
+      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,user_tier,model_used'
     );
     params.set('order', 'created_at.desc,turn_number.desc');
     params.set('limit', String(limit));
@@ -381,4 +503,89 @@ export async function queryAllQaLogsForExport({
   }
 
   return results;
+}
+
+/**
+ * 跨實例後台防爆破：統計過去 N 分鐘內同一 IP Hash 的密碼錯誤次數
+ */
+export async function countRecentAdminFailures({
+  supabaseUrl,
+  serviceRoleKey,
+  ipHash,
+  windowMinutes = 15,
+}) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key || !ipHash) return 0;
+
+  try {
+    const sinceIso = new Date(Date.now() - windowMinutes * 60 * 1000).toISOString();
+    const params = new URLSearchParams({
+      ip_hash: `eq.${ipHash}`,
+      created_at: `gte.${sinceIso}`,
+      select: 'id',
+      limit: '0',
+    });
+    const res = await fetch(`${base}/rest/v1/admin_login_attempts?${params.toString()}`, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(key, { Prefer: 'count=exact' }),
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res.ok) return 0;
+    return parseContentRangeCount(res.headers.get('content-range'));
+  } catch (err) {
+    console.warn('[supabase] countRecentAdminFailures failed:', err?.message || err);
+    return 0;
+  }
+}
+
+/**
+ * 記錄一次後台登入失敗嘗試（並順帶清除超過 24 小時的暫存失敗紀錄）
+ */
+export async function recordAdminLoginFailure({ supabaseUrl, serviceRoleKey, ipHash }) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key || !ipHash) return;
+
+  try {
+    await fetch(`${base}/rest/v1/admin_login_attempts`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(key, { Prefer: 'return=minimal' }),
+      body: JSON.stringify({ ip_hash: ipHash }),
+      signal: AbortSignal.timeout(2500),
+    });
+    const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    await fetch(
+      `${base}/rest/v1/admin_login_attempts?created_at=lt.${encodeURIComponent(cutoffIso)}`,
+      {
+        method: 'DELETE',
+        headers: buildSupabaseHeaders(key),
+        signal: AbortSignal.timeout(2500),
+      }
+    );
+  } catch (err) {
+    console.warn('[supabase] recordAdminLoginFailure failed:', err?.message || err);
+  }
+}
+
+/**
+ * 登入成功後清除該 IP Hash 的失敗計數
+ */
+export async function clearAdminLoginFailures({ supabaseUrl, serviceRoleKey, ipHash }) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key || !ipHash) return;
+
+  try {
+    await fetch(
+      `${base}/rest/v1/admin_login_attempts?ip_hash=eq.${encodeURIComponent(ipHash)}`,
+      {
+        method: 'DELETE',
+        headers: buildSupabaseHeaders(key),
+        signal: AbortSignal.timeout(2500),
+      }
+    );
+  } catch (err) {
+    console.warn('[supabase] clearAdminLoginFailures failed:', err?.message || err);
+  }
 }
