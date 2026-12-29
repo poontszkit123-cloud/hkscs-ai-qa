@@ -225,6 +225,8 @@ export async function logQaRecord({ supabaseUrl, serviceRoleKey, record }) {
       handoff_triggered: Boolean(record.handoff_triggered),
       guardrail_flag: normalizeGuardrailFlag(record.guardrail_flag),
       user_tier: record.user_tier === 'staff' ? 'staff' : 'public',
+      input_tokens: Math.max(0, Math.floor(Number(record.input_tokens) || 0)),
+      output_tokens: Math.max(0, Math.floor(Number(record.output_tokens) || 0)),
       model_used: record.model_used ? String(record.model_used) : null,
     };
 
@@ -381,7 +383,7 @@ export async function queryQaLogs({
   const params = buildQaLogFilterParams({ q, from, to, filter });
   params.set(
     'select',
-    'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,user_tier,model_used'
+    'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,user_tier,input_tokens,output_tokens,model_used'
   );
   params.set('order', 'created_at.desc,turn_number.desc');
   params.set('limit', String(safePageSize));
@@ -427,7 +429,7 @@ export async function getSessionThread({ supabaseUrl, serviceRoleKey, sessionId 
   const params = new URLSearchParams({
     session_id: `eq.${sessionId.trim()}`,
     select:
-      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,user_tier,model_used',
+      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,user_tier,input_tokens,output_tokens,model_used',
     order: 'turn_number.asc,created_at.asc',
   });
 
@@ -473,7 +475,7 @@ export async function queryAllQaLogsForExport({
     const params = buildQaLogFilterParams({ q, from, to, filter });
     params.set(
       'select',
-      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,user_tier,model_used'
+      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,user_tier,input_tokens,output_tokens,model_used'
     );
     params.set('order', 'created_at.desc,turn_number.desc');
     params.set('limit', String(limit));

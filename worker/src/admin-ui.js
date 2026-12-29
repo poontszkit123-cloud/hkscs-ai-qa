@@ -886,6 +886,7 @@ export function renderAdminPage() {
                 <th>用戶問題</th>
                 <th>AI 回覆摘要</th>
                 <th>狀態標記</th>
+                <th>Token (入/出)</th>
                 <th>模型</th>
               </tr>
             </thead>
@@ -1031,6 +1032,12 @@ export function renderAdminPage() {
         dashboardView.classList.remove('hidden');
       }
 
+      function formatTokenPair(row) {
+        var inp = Math.max(0, Number(row.input_tokens) || 0);
+        var out = Math.max(0, Number(row.output_tokens) || 0);
+        return inp.toLocaleString('en-US') + ' / ' + out.toLocaleString('en-US');
+      }
+
       function renderTierBadge(row) {
         if (row.user_tier === 'staff') {
           return '<span class="badge badge-staff">🔑 同工</span>';
@@ -1083,6 +1090,7 @@ export function renderAdminPage() {
             '<td class="cell-question">' + escapeHtml(row.question || '') + '</td>' +
             '<td><div class="cell-answer">' + escapeHtml(row.answer_summary || '') + '</div></td>' +
             '<td>' + renderBadges(row) + '</td>' +
+            '<td class="cell-time">' + escapeHtml(formatTokenPair(row)) + '</td>' +
             '<td class="cell-time">' + escapeHtml(row.model_used || '–') + '</td>';
           tr.addEventListener('click', function () {
             openThread(row.session_id);
@@ -1092,7 +1100,7 @@ export function renderAdminPage() {
           var card = document.createElement('div');
           card.className = 'm-card';
           card.innerHTML =
-            '<div class="m-top"><span>' + escapeHtml(formatHkt(row.created_at)) + '</span><span>' + renderTierBadge(row) + ' 回合 #' + Number(row.turn_number || 1) + '</span></div>' +
+            '<div class="m-top"><span>' + escapeHtml(formatHkt(row.created_at)) + '</span><span>' + renderTierBadge(row) + ' 回合 #' + Number(row.turn_number || 1) + ' · ' + escapeHtml(formatTokenPair(row)) + ' tok</span></div>' +
             '<div class="m-q">' + escapeHtml(row.question || '') + '</div>' +
             '<div class="m-a">' + escapeHtml(row.answer_summary || '') + '</div>' +
             renderBadges(row);
@@ -1178,7 +1186,7 @@ export function renderAdminPage() {
 
             card.innerHTML =
               '<div class="turn-meta">' +
-                '<span><strong>第 ' + Number(m.turn_number || 1) + ' 回合</strong> · ' + renderTierBadge(m) + ' · ' + escapeHtml(formatHkt(m.created_at)) + ' · ' + escapeHtml(m.model_used || '–') + '</span>' +
+                '<span><strong>第 ' + Number(m.turn_number || 1) + ' 回合</strong> · ' + renderTierBadge(m) + ' · ' + escapeHtml(formatHkt(m.created_at)) + ' · ' + escapeHtml(formatTokenPair(m)) + ' tok · ' + escapeHtml(m.model_used || '–') + '</span>' +
                 renderBadges(m) +
               '</div>' +
               '<div class="turn-q">' + escapeHtml(m.question || '') + '</div>' +

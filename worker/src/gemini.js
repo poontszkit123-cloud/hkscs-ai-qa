@@ -247,6 +247,27 @@ export function resolveMetadataFilter(message) {
 }
 
 /**
+ * 依身份層級與問題複雜度動態決定 topK，減少不必要檢索噪音與 Input Token：
+ * - 同工模式固定 7（深度檢索）
+ * - 機構靜態頁（doc_type="page"）或簡短單一查詢用 3
+ * - 一般／複合／個人輔導公眾查詢維持 4
+ */
+export function resolveDynamicTopK({ message = '', userTier = 'public', metadataFilter = '' } = {}) {
+  if (userTier === 'staff') {
+    return 7;
+  }
+  if (metadataFilter) {
+    return 3;
+  }
+  const trimmed = String(message || '').trim();
+  const isComplex = /(?:比較|分析|詳情|詳細|全部|整理|點算|建議|原因|如何|點樣|怎樣)/.test(trimmed);
+  if (trimmed.length > 0 && trimmed.length <= 25 && !isComplex) {
+    return 3;
+  }
+  return 4;
+}
+
+/**
  * 透過 fetch() 呼叫 Gemini REST API + File Search Tool
  */
 export async function queryGeminiFileSearch({
@@ -258,6 +279,7 @@ export async function queryGeminiFileSearch({
   history = [],
   topK = 4,
   metadataFilter = '',
+  maxOutputTokens = 1400,
 }) {
   if (!apiKey) {
     throw new Error('伺服器尚未設定 GEMINI_API_KEY。');
@@ -307,7 +329,7 @@ export async function queryGeminiFileSearch({
     safetySettings: SAFETY_SETTINGS,
     generationConfig: {
       temperature: 0.2,
-      maxOutputTokens: 2048,
+      maxOutputTokens: Math.max(256, Math.min(4096, Math.floor(Number(maxOutputTokens) || 1400))),
     },
   };
 
@@ -338,6 +360,11 @@ export async function queryGeminiFileSearch({
     }));
   }
 
+  const usage = {
+    inputTokens: Math.max(0, Number(data?.usageMetadata?.promptTokenCount) || 0),
+    outputTokens: Math.max(0, Number(data?.usageMetadata?.candidatesTokenCount) || 0),
+  };
+
   const blockReason = data?.promptFeedback?.blockReason;
   if (blockReason) {
     return {
@@ -350,6 +377,7 @@ export async function queryGeminiFileSearch({
       blocked: true,
       topKUsed: resolvedTopK,
       metadataFilterUsed: metadataFilter || null,
+      usage,
     };
   }
 
@@ -376,6 +404,7 @@ export async function queryGeminiFileSearch({
         blocked: true,
         topKUsed: resolvedTopK,
         metadataFilterUsed: metadataFilter || null,
+        usage,
       };
     }
 
@@ -389,6 +418,7 @@ export async function queryGeminiFileSearch({
       blocked: false,
       topKUsed: resolvedTopK,
       metadataFilterUsed: metadataFilter || null,
+      usage,
     };
   }
 
@@ -403,5 +433,6 @@ export async function queryGeminiFileSearch({
     blocked: false,
     topKUsed: resolvedTopK,
     metadataFilterUsed: metadataFilter || null,
+    usage,
   };
 }

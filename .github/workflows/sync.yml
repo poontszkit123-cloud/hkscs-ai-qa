@@ -2,8 +2,8 @@ name: Sync HKSCS Knowledge Base
 
 on:
   schedule:
-    # 每日 UTC 19:00 = 香港時間（UTC+8）凌晨 03:00 自動增量同步
-    - cron: '0 19 * * *'
+    # 每日 UTC 20:00 = 香港時間（UTC+8）凌晨 04:00 自動增量同步
+    - cron: '0 20 * * *'
   workflow_dispatch:
     inputs:
       limit:
@@ -16,7 +16,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: hkscs-knowledge-sync
+  group: hkscs-sync
   cancel-in-progress: false
 
 jobs:
@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -59,7 +61,8 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add sync/sync-state.json
             git commit -m "chore(sync): update sync-state.json [skip ci]"
-            git push
+            git pull --rebase origin main
+            git push origin main
           else
             echo "sync-state.json 無變更，略過提交。"
           fi

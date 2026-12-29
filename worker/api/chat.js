@@ -1,13 +1,19 @@
 import crypto from 'node:crypto';
 import { waitUntil } from '@vercel/functions';
 import { hashClientIp } from '../src/admin-auth.js';
-import { queryGeminiFileSearch, resolveMetadataFilter } from '../src/gemini.js';
+import {
+  queryGeminiFileSearch,
+  resolveDynamicTopK,
+  resolveMetadataFilter,
+} from '../src/gemini.js';
 import {
   CRISIS_FALLBACK_REPLY,
+  detectClearOffTopic,
   detectPotentialCrisis,
   detectPromptInjection,
   INJECTION_FIXED_REPLY,
   normalizeGuardrailFlag,
+  OFF_TOPIC_FIXED_REPLY,
 } from '../src/guardrail.js';
 import { readJsonBody, setCorsHeaders } from '../src/http.js';
 import { checkBurstRateLimit, checkRateLimit, getClientIp } from '../src/rate-limit.js';
@@ -21,10 +27,18 @@ import {
 } from '../src/supabase.js';
 import { getOrIssueVisitorId, getStaffSession, TIER_CONFIG } from '../src/tier-auth.js';
 
-const MAX_HISTORY_TURNS = 6; // 最多保留最近 6 輪（12 則訊息）
-
-function sanitizeHistory(rawHistory) {
+/**
+ * 對話歷史壓縮（省 Token 且保留上下文連貫性）：
+ * - 公眾最多保留最近 4 輪（8 則）；同工最多保留最近 6 輪（12 則）
+ * - 最近 2 輪保留較完整長度（公眾 800 字／同工 1,200 字），更早的輪次壓縮為 280／360 字重點
+ * - 第 6 條轉介計數仍依 Supabase getSessionCounters 累計，不受歷史視窗縮減影響
+ */
+export function sanitizeHistory(rawHistory, { userTier = 'public' } = {}) {
   if (!Array.isArray(rawHistory)) return [];
+  const maxTurns = userTier === 'staff' ? 6 : 4;
+  const recentMsgLimit = userTier === 'staff' ? 1200 : 800;
+  const olderMsgLimit = userTier === 'staff' ? 360 : 280;
+
   const valid = rawHistory
     .filter(
       (item) =>
@@ -33,12 +47,18 @@ function sanitizeHistory(rawHistory) {
         typeof item.text === 'string' &&
         item.text.trim().length > 0
     )
-    .map((item) => ({
-      role: item.role,
-      text: item.text.trim().slice(0, 1500),
-    }));
+    .slice(-(maxTurns * 2));
 
-  return valid.slice(-(MAX_HISTORY_TURNS * 2));
+  const recentStart = Math.max(0, valid.length - 4);
+  return valid.map((item, idx) => {
+    const cleaned = item.text.trim();
+    const limit = idx >= recentStart ? recentMsgLimit : olderMsgLimit;
+    const text = cleaned.length > limit ? `${cleaned.slice(0, limit)}…` : cleaned;
+    return {
+      role: item.role,
+      text,
+    };
+  });
 }
 
 function scheduleBackground(promise) {
@@ -123,7 +143,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  const history = sanitizeHistory(body?.history);
+  const history = sanitizeHistory(body?.history, { userTier });
   const rawSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
   const sessionId = isValidUuidV4(rawSessionId) ? rawSessionId.toLowerCase() : crypto.randomUUID();
   const clientPersonalCount = Math.max(0, Math.floor(Number(body?.clientPersonalCount) || 0));
@@ -198,6 +218,8 @@ export default async function handler(req, res) {
           handoff_triggered: false,
           guardrail_flag: 'injection_attempt',
           user_tier: userTier,
+          input_tokens: 0,
+          output_tokens: 0,
           model_used: 'guardrail:zero-token',
         },
       })
@@ -212,6 +234,63 @@ export default async function handler(req, res) {
       blocked: true,
       guardrailFlag: 'injection_attempt',
       userTier,
+      usage: { inputTokens: 0, outputTokens: 0 },
+      sessionId,
+      turnNumber,
+      personalTurnCount: prevPersonal,
+      isPersonal: false,
+      handoff: null,
+      rateLimit: {
+        remaining: rateResult.remaining,
+        limit: rateResult.limit,
+      },
+    });
+    return;
+  }
+
+  // 第一層零 Token 高信心純離題預攔截（不呼叫 Gemini、不觸發 File Search、不消耗正常每日額度）
+  if (detectClearOffTopic(message)) {
+    const dbCounters = await getSessionCounters({
+      supabaseUrl,
+      serviceRoleKey: supabaseServiceRoleKey,
+      sessionId,
+    });
+    const prevTurn = dbCounters ? dbCounters.turnNumber : Math.floor(history.length / 2);
+    const prevPersonal = dbCounters ? dbCounters.personalTurnCount : clientPersonalCount;
+    const turnNumber = prevTurn + 1;
+
+    scheduleBackground(
+      logQaRecord({
+        supabaseUrl,
+        serviceRoleKey: supabaseServiceRoleKey,
+        record: {
+          session_id: sessionId,
+          turn_number: turnNumber,
+          personal_turn_count: prevPersonal,
+          question: message,
+          answer_summary: OFF_TOPIC_FIXED_REPLY,
+          sources: [],
+          is_personal: false,
+          handoff_triggered: false,
+          guardrail_flag: 'off_topic',
+          user_tier: userTier,
+          input_tokens: 0,
+          output_tokens: 0,
+          model_used: 'guardrail:zero-token-offtopic',
+        },
+      })
+    );
+
+    res.status(200).json({
+      answer: OFF_TOPIC_FIXED_REPLY,
+      sources: [],
+      model: 'guardrail:zero-token-offtopic',
+      region: process.env.VERCEL_REGION || 'local',
+      finishReason: 'GUARDRAIL_OFF_TOPIC',
+      blocked: false,
+      guardrailFlag: 'off_topic',
+      userTier,
+      usage: { inputTokens: 0, outputTokens: 0 },
       sessionId,
       turnNumber,
       personalTurnCount: prevPersonal,
@@ -269,6 +348,8 @@ export default async function handler(req, res) {
             handoff_triggered: true,
             guardrail_flag: 'normal',
             user_tier: userTier,
+            input_tokens: 0,
+            output_tokens: 0,
             model_used: 'guardrail:crisis-fallback',
           },
         })
@@ -327,6 +408,7 @@ export default async function handler(req, res) {
 
   try {
     const metadataFilter = resolveMetadataFilter(message);
+    const dynamicTopK = resolveDynamicTopK({ message, userTier, metadataFilter });
     const result = await queryGeminiFileSearch({
       apiKey: process.env.GEMINI_API_KEY,
       model,
@@ -334,8 +416,9 @@ export default async function handler(req, res) {
       storeName,
       message,
       history,
-      topK: tierCfg.topK,
+      topK: dynamicTopK,
       metadataFilter,
+      maxOutputTokens: userTier === 'staff' ? 2048 : 1400,
     });
 
     const prevTurn = dbCounters ? dbCounters.turnNumber : Math.floor(history.length / 2);
@@ -399,6 +482,8 @@ export default async function handler(req, res) {
           handoff_triggered: handoffTriggered,
           guardrail_flag: guardrailFlag,
           user_tier: userTier,
+          input_tokens: result.usage?.inputTokens || 0,
+          output_tokens: result.usage?.outputTokens || 0,
           model_used: result.model,
         },
       })
@@ -415,6 +500,7 @@ export default async function handler(req, res) {
       userTier,
       topKUsed: result.topKUsed,
       metadataFilterUsed: result.metadataFilterUsed,
+      usage: result.usage || { inputTokens: 0, outputTokens: 0 },
       sessionId,
       turnNumber,
       personalTurnCount,

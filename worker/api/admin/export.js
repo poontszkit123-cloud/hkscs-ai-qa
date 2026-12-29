@@ -117,6 +117,8 @@ export default async function handler(req, res) {
       { header: '觸發轉介同工', key: 'handoff_triggered', width: 14 },
       { header: '防護標記', key: 'guardrail_flag', width: 16 },
       { header: '用戶身份', key: 'user_tier', width: 12 },
+      { header: '輸入 Tokens', key: 'input_tokens', width: 13 },
+      { header: '輸出 Tokens', key: 'output_tokens', width: 13 },
       { header: '使用模型', key: 'model_used', width: 24 },
     ];
 
@@ -145,13 +147,15 @@ export default async function handler(req, res) {
         handoff_triggered: r.handoff_triggered ? '是' : '否',
         guardrail_flag: formatGuardrailFlag(r.guardrail_flag),
         user_tier: r.user_tier === 'staff' ? '同工' : '公眾',
+        input_tokens: Math.max(0, Number(r.input_tokens) || 0),
+        output_tokens: Math.max(0, Number(r.output_tokens) || 0),
         model_used: sanitizeExcelCell(r.model_used || ''),
       });
       added.eachCell((cell, colNumber) => {
         cell.font = { name: 'Microsoft JhengHei', size: 10.5 };
         cell.alignment = {
           vertical: 'top',
-          horizontal: [3, 4, 8, 9, 10, 11].includes(colNumber) ? 'center' : 'left',
+          horizontal: [3, 4, 8, 9, 10, 11, 12, 13].includes(colNumber) ? 'center' : 'left',
           wrapText: true,
         };
       });
@@ -159,7 +163,7 @@ export default async function handler(req, res) {
 
     sheet.autoFilter = {
       from: 'A1',
-      to: 'L1',
+      to: 'N1',
     };
 
     const buffer = await workbook.xlsx.writeBuffer();
