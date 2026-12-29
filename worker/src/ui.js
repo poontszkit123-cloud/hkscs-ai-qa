@@ -1,7 +1,10 @@
 import { HOLIDAY_GREETING_CLIENT_CODE } from './holidays.js';
 import {
   APPLE_PHD_FAVICON_DATA_URI,
+  renderApplePhdArchiveSvg,
   renderApplePhdBookshelfSvg,
+  renderApplePhdIdeaSvg,
+  renderApplePhdLaptopSvg,
   renderApplePhdReadingSvg,
   renderApplePhdSvg,
 } from './logo.js';
@@ -29,6 +32,15 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
   );
   const thinkingShelfLogoJson = JSON.stringify(
     compactSvg(renderApplePhdBookshelfSvg({ width: 92, height: 72, idSuffix: 'think-tpl', className: 'mascot-svg is-thinking is-thinking-shelf' }))
+  );
+  const thinkingLaptopLogoJson = JSON.stringify(
+    compactSvg(renderApplePhdLaptopSvg({ width: 92, height: 72, idSuffix: 'think-tpl', className: 'mascot-svg is-thinking is-thinking-laptop' }))
+  );
+  const thinkingArchiveLogoJson = JSON.stringify(
+    compactSvg(renderApplePhdArchiveSvg({ size: 72, idSuffix: 'think-tpl', className: 'mascot-svg is-thinking is-thinking-archive' }))
+  );
+  const thinkingIdeaLogoJson = JSON.stringify(
+    compactSvg(renderApplePhdIdeaSvg({ size: 72, idSuffix: 'think-tpl', className: 'mascot-svg is-thinking is-thinking-idea' }))
   );
 
   return `<!DOCTYPE html>
@@ -394,6 +406,69 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       fill: #2B2722;
     }
 
+    .mascot-svg .mascot-laptop-screen {
+      fill: #EBF8FC;
+      transition: fill 0.25s ease;
+    }
+
+    .mascot-svg .mascot-laptop-row-bg {
+      fill: #FFFFFF;
+      transition: fill 0.25s ease;
+    }
+
+    .mascot-svg .mascot-laptop-row-line {
+      stroke: #B8D2E0;
+      transition: stroke 0.25s ease;
+    }
+
+    .mascot-svg .mascot-laptop-base {
+      fill: #CBD5E1;
+      transition: fill 0.25s ease;
+    }
+
+    .mascot-svg .mascot-laptop-edge {
+      fill: #94A3B8;
+      transition: fill 0.25s ease;
+    }
+
+    .mascot-svg .mascot-archive-rim {
+      stroke: #49B9DF;
+      transition: stroke 0.25s ease;
+    }
+
+    .mascot-svg .mascot-f-bulb-glow {
+      fill: rgba(250, 204, 21, 0.42);
+      transition: fill 0.25s ease;
+    }
+
+    [data-theme="dark"] .mascot-svg .mascot-laptop-screen {
+      fill: #172A3A;
+    }
+
+    [data-theme="dark"] .mascot-svg .mascot-laptop-row-bg {
+      fill: #20384D;
+    }
+
+    [data-theme="dark"] .mascot-svg .mascot-laptop-row-line {
+      stroke: #5D8AA8;
+    }
+
+    [data-theme="dark"] .mascot-svg .mascot-laptop-base {
+      fill: #64748B;
+    }
+
+    [data-theme="dark"] .mascot-svg .mascot-laptop-edge {
+      fill: #475569;
+    }
+
+    [data-theme="dark"] .mascot-svg .mascot-archive-rim {
+      stroke: #82DAF2;
+    }
+
+    [data-theme="dark"] .mascot-svg .mascot-f-bulb-glow {
+      fill: rgba(253, 224, 71, 0.34);
+    }
+
     .speech-bubble {
       position: relative;
       flex: 1;
@@ -651,6 +726,142 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       animation: mascot-b-shadow 3.6s ease-in-out infinite;
     }
 
+    /* 思考狀態 C（is-thinking-laptop）：方案 C 筆電檢索文獻動畫 */
+    .mascot-svg .mascot-c-left-hand {
+      transform-origin: 214px 252px;
+    }
+
+    .mascot-svg .mascot-c-right-hand {
+      transform-origin: 294px 218px;
+    }
+
+    .mascot-svg.is-thinking-laptop .mascot-tilt {
+      animation: mascot-c-lean 2.6s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-laptop .mascot-eyes {
+      animation: mascot-c-eyes 2.8s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-laptop .mascot-tassel {
+      animation: mascot-c-tassel 2.6s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-laptop .mascot-c-left-hand {
+      animation: mascot-c-tap 0.58s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-laptop .mascot-c-right-hand {
+      animation: mascot-c-tap 0.58s ease-in-out infinite;
+      animation-delay: -0.29s;
+    }
+
+    .mascot-svg.is-thinking-laptop .mascot-c-feed-track {
+      animation: mascot-c-scroll 3.2s linear infinite;
+    }
+
+    .mascot-svg.is-thinking-laptop .mascot-c-lens-glint {
+      animation: mascot-c-glint 2.4s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-laptop .mascot-c-shadow {
+      animation: mascot-c-shadow 2.6s ease-in-out infinite;
+    }
+
+    /* 思考狀態 E（is-thinking-archive）：方案 E 翻查索引檔案盒動畫 */
+    .mascot-svg .mascot-e-right-arm {
+      transform-origin: 292px 228px;
+    }
+
+    .mascot-svg.is-thinking-archive .mascot-e-float {
+      animation: mascot-e-bob 2.8s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-archive .mascot-e-shadow {
+      animation: mascot-e-shadow 2.8s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-archive .mascot-tilt {
+      animation: mascot-e-nod 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-archive .mascot-eyes {
+      animation: mascot-e-eyes 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-archive .mascot-tassel {
+      animation: mascot-e-tassel 2.4s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-archive .mascot-e-card-1 {
+      animation: mascot-e-card-1 3.2s cubic-bezier(0.38, 0, 0.22, 1) infinite;
+    }
+
+    .mascot-svg.is-thinking-archive .mascot-e-card-2 {
+      animation: mascot-e-card-2 3.2s cubic-bezier(0.38, 0, 0.22, 1) infinite;
+    }
+
+    .mascot-svg.is-thinking-archive .mascot-e-right-arm {
+      animation: mascot-e-arm 1.6s ease-in-out infinite;
+    }
+
+    /* 思考狀態 F（is-thinking-idea）：方案 F 托腮思考＋靈感小燈泡動畫 */
+    .mascot-svg .mascot-f-chin-arm {
+      transform-origin: 112px 236px;
+    }
+
+    .mascot-svg .mascot-f-bulb-glow {
+      transform-origin: 322px 82px;
+    }
+
+    .mascot-svg .mascot-f-bulb-rays {
+      transform-origin: 322px 80px;
+    }
+
+    .mascot-svg.is-thinking-idea .mascot-f-float {
+      animation: mascot-f-float 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-idea .mascot-f-shadow {
+      animation: mascot-f-shadow 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-idea .mascot-tilt {
+      animation: mascot-f-tilt 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-idea .mascot-eyes {
+      animation: mascot-f-eyes 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-idea .mascot-tassel {
+      animation: mascot-f-tassel 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-idea .mascot-f-chin-arm {
+      animation: mascot-f-chin-tap 1.6s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-idea .mascot-f-dot-1 {
+      animation: mascot-f-dot-1 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-idea .mascot-f-dot-2 {
+      animation: mascot-f-dot-2 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-idea .mascot-f-bulb-glow {
+      animation: mascot-f-glow 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-idea .mascot-f-bulb-body {
+      animation: mascot-f-bulb 3.2s ease-in-out infinite;
+    }
+
+    .mascot-svg.is-thinking-idea .mascot-f-bulb-rays {
+      animation: mascot-f-rays 3.2s ease-in-out infinite;
+    }
+
     @keyframes mascot-breathe {
       0%, 100% { transform: translateY(0); }
       50% { transform: translateY(-5px); }
@@ -794,6 +1005,145 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       35% { transform: scaleX(1.04) translateX(-4px); opacity: 0.92; }
     }
 
+    @keyframes mascot-c-lean {
+      0%, 100% { transform: rotate(2deg) translateY(0px); }
+      50% { transform: rotate(5deg) translateY(2px); }
+    }
+
+    @keyframes mascot-c-eyes {
+      0%, 100% { transform: translate(4.5px, -1px); }
+      35% { transform: translate(5.5px, 2.2px); }
+      70% { transform: translate(4.5px, -3px); }
+    }
+
+    @keyframes mascot-c-tassel {
+      0%, 100% { transform: rotate(-5deg); }
+      50% { transform: rotate(7deg); }
+    }
+
+    @keyframes mascot-c-tap {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(6px); }
+    }
+
+    @keyframes mascot-c-scroll {
+      0% { transform: translateY(0px); }
+      100% { transform: translateY(-108px); }
+    }
+
+    @keyframes mascot-c-glint {
+      0%, 60%, 100% { opacity: 0.35; }
+      75% { opacity: 1; }
+      90% { opacity: 0.55; }
+    }
+
+    @keyframes mascot-c-shadow {
+      0%, 100% { transform: scaleX(1); }
+      50% { transform: scaleX(1.03); }
+    }
+
+    @keyframes mascot-e-bob {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-3px); }
+    }
+
+    @keyframes mascot-e-shadow {
+      0%, 100% { transform: scaleX(1); opacity: 1; }
+      50% { transform: scaleX(0.95); opacity: 0.88; }
+    }
+
+    @keyframes mascot-e-nod {
+      0%, 100% { transform: rotate(-1.2deg); }
+      50% { transform: rotate(1.8deg); }
+    }
+
+    @keyframes mascot-e-eyes {
+      0%, 100% { transform: translate(-2.5px, 4.8px); }
+      35% { transform: translate(0px, 3.8px); }
+      68% { transform: translate(3.5px, 4.2px); }
+    }
+
+    @keyframes mascot-e-tassel {
+      0%, 100% { transform: rotate(-5deg); }
+      50% { transform: rotate(6deg); }
+    }
+
+    @keyframes mascot-e-card-1 {
+      0%, 8% { transform: translateY(0px) rotate(0deg); }
+      24%, 42% { transform: translateY(-36px) rotate(-2deg); }
+      56%, 100% { transform: translateY(0px) rotate(0deg); }
+    }
+
+    @keyframes mascot-e-card-2 {
+      0%, 48% { transform: translateY(0px) rotate(0deg); }
+      64%, 82% { transform: translateY(-34px) rotate(2.5deg); }
+      95%, 100% { transform: translateY(0px) rotate(0deg); }
+    }
+
+    @keyframes mascot-e-arm {
+      0%, 100% { transform: rotate(0deg); }
+      38% { transform: rotate(-13deg); }
+      65% { transform: rotate(-4deg); }
+    }
+
+    @keyframes mascot-f-float {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+
+    @keyframes mascot-f-shadow {
+      0%, 100% { transform: scaleX(1); opacity: 1; }
+      50% { transform: scaleX(0.92); opacity: 0.85; }
+    }
+
+    @keyframes mascot-f-tilt {
+      0%, 100% { transform: rotate(-3deg); }
+      45% { transform: rotate(-8deg); }
+      72% { transform: rotate(-2deg); }
+    }
+
+    @keyframes mascot-f-eyes {
+      0%, 100% { transform: translate(2px, -3.5px); }
+      45% { transform: translate(4.5px, -5.5px); }
+      78% { transform: translate(3.5px, -4.5px); }
+    }
+
+    @keyframes mascot-f-tassel {
+      0%, 100% { transform: rotate(-4deg); }
+      45% { transform: rotate(9deg); }
+      78% { transform: rotate(-6deg); }
+    }
+
+    @keyframes mascot-f-chin-tap {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(-3.5deg); }
+    }
+
+    @keyframes mascot-f-dot-1 {
+      0%, 12%, 100% { opacity: 0.2; transform: translateY(3px) scale(0.8); }
+      38%, 68% { opacity: 0.95; transform: translateY(-2px) scale(1); }
+    }
+
+    @keyframes mascot-f-dot-2 {
+      0%, 24%, 100% { opacity: 0.15; transform: translateY(4px) scale(0.75); }
+      48%, 74% { opacity: 0.95; transform: translateY(-3px) scale(1.05); }
+    }
+
+    @keyframes mascot-f-glow {
+      0%, 36%, 100% { opacity: 0.08; transform: scale(0.72); }
+      62%, 78% { opacity: 0.95; transform: scale(1.12); }
+    }
+
+    @keyframes mascot-f-bulb {
+      0%, 36%, 100% { fill: #FFF3C4; }
+      62%, 78% { fill: #FDE047; }
+    }
+
+    @keyframes mascot-f-rays {
+      0%, 40%, 100% { opacity: 0; transform: scale(0.65); }
+      62%, 78% { opacity: 1; transform: scale(1.08); }
+    }
+
     .thinking-mascot {
       flex-shrink: 0;
       display: inline-flex;
@@ -801,12 +1151,15 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       justify-content: center;
     }
 
-    .thinking-mascot.is-book {
+    .thinking-mascot.is-book,
+    .thinking-mascot.is-archive,
+    .thinking-mascot.is-idea {
       width: 72px;
       height: 72px;
     }
 
-    .thinking-mascot.is-shelf {
+    .thinking-mascot.is-shelf,
+    .thinking-mascot.is-laptop {
       width: 92px;
       height: 72px;
     }
@@ -832,7 +1185,9 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       .mascot-svg .mascot-a-page-flip-1,
       .mascot-svg .mascot-a-page-flip-2,
       .mascot-svg .mascot-a-sparkle-1,
-      .mascot-svg .mascot-a-sparkle-2 {
+      .mascot-svg .mascot-a-sparkle-2,
+      .mascot-svg .mascot-f-bulb-rays,
+      .mascot-svg .mascot-f-bulb-glow {
         opacity: 0 !important;
       }
       .mascot-svg .mascot-mouth-smile {
@@ -1350,6 +1705,11 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       display: inline;
     }
 
+    .char-count.is-over {
+      color: var(--status-error-text);
+      font-weight: 600;
+    }
+
     @media (max-width: 640px) {
       header {
         padding: 10px 12px;
@@ -1365,11 +1725,14 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         width: 38px;
         height: 38px;
       }
-      .thinking-mascot.is-book {
+      .thinking-mascot.is-book,
+      .thinking-mascot.is-archive,
+      .thinking-mascot.is-idea {
         width: 64px;
         height: 64px;
       }
-      .thinking-mascot.is-shelf {
+      .thinking-mascot.is-shelf,
+      .thinking-mascot.is-laptop {
         width: 80px;
         height: 63px;
       }
@@ -1566,7 +1929,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           <textarea
             id="questionInput"
             rows="1"
-            maxlength="500"
+            maxlength="1200"
             placeholder="輸入你想查詢的問題"
             aria-label="輸入問題"
           ></textarea>
@@ -1575,7 +1938,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       </form>
       <div class="meta-row">
         <div class="disclaimer">AI 回答僅供參考，詳情請以學會原文為準。請勿輸入真實姓名或聯絡電話。</div>
-        <div id="charCount" class="char-count">0 / 500</div>
+        <div id="charCount" class="char-count">0 / 600</div>
       </div>
     </div>
   </div>
@@ -1586,8 +1949,33 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       const THINKING_VARIANTS = [
         { key: 'book', cls: 'is-book', tpl: ${thinkingBookLogoJson} },
         { key: 'shelf', cls: 'is-shelf', tpl: ${thinkingShelfLogoJson} },
+        { key: 'laptop', cls: 'is-laptop', tpl: ${thinkingLaptopLogoJson} },
+        { key: 'archive', cls: 'is-archive', tpl: ${thinkingArchiveLogoJson} },
+        { key: 'idea', cls: 'is-idea', tpl: ${thinkingIdeaLogoJson} },
       ];
-      let nextThinkingIdx = Math.floor(Math.random() * THINKING_VARIANTS.length);
+      let thinkingBag = [];
+      let lastThinkingKey = null;
+
+      function pickNextThinkingVariant() {
+        if (thinkingBag.length === 0) {
+          thinkingBag = THINKING_VARIANTS.slice();
+          for (var i = thinkingBag.length - 1; i > 0; i -= 1) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var tmp = thinkingBag[i];
+            thinkingBag[i] = thinkingBag[j];
+            thinkingBag[j] = tmp;
+          }
+          if (thinkingBag.length > 1 && lastThinkingKey && thinkingBag[0].key === lastThinkingKey) {
+            var swapIdx = 1 + Math.floor(Math.random() * (thinkingBag.length - 1));
+            var swapTmp = thinkingBag[0];
+            thinkingBag[0] = thinkingBag[swapIdx];
+            thinkingBag[swapIdx] = swapTmp;
+          }
+        }
+        var next = thinkingBag.shift();
+        lastThinkingKey = next.key;
+        return next;
+      }
       const chatScroll = document.getElementById('chatScroll');
       const welcomeCard = document.getElementById('welcomeCard');
       const heroMascotWrap = document.getElementById('heroMascotWrap');
@@ -2114,6 +2502,8 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         rafId = requestAnimationFrame(step);
       }
 
+      const MAX_QUESTION_CHARS = 600;
+
       function autoResize() {
         inputEl.style.height = '44px';
         if (inputEl.value.length > 0 && inputEl.scrollHeight > 44) {
@@ -2124,8 +2514,12 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           inputEl.style.overflowY = 'hidden';
         }
         var len = inputEl.value.length;
-        charCount.textContent = len + ' / 500';
-        charCount.classList.toggle('visible', len > 300);
+        var isOver = len > MAX_QUESTION_CHARS;
+        charCount.textContent = isOver
+          ? '問題請勿超過 ' + MAX_QUESTION_CHARS + ' 字（' + len + ' / ' + MAX_QUESTION_CHARS + '）'
+          : len + ' / ' + MAX_QUESTION_CHARS;
+        charCount.classList.toggle('visible', len > 300 || isOver);
+        charCount.classList.toggle('is-over', isOver);
       }
 
       async function copyText(text) {
@@ -2155,10 +2549,9 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       }
 
       function appendLoadingBubble() {
-        var variant = THINKING_VARIANTS[nextThinkingIdx];
-        nextThinkingIdx = (nextThinkingIdx + 1) % THINKING_VARIANTS.length;
+        var variant = pickNextThinkingVariant();
         thinkSeq += 1;
-        var thinkSvg = variant.tpl.replace(/apple-body-clip-think-tpl/g, 'apple-body-clip-think-' + thinkSeq);
+        var thinkSvg = variant.tpl.replace(/think-tpl/g, 'think-' + thinkSeq);
         const row = document.createElement('div');
         row.className = 'msg-row ai';
         const bubble = document.createElement('div');
@@ -2349,6 +2742,13 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       async function sendQuestion(rawText) {
         const text = String(rawText || '').trim();
         if (!text || isLoading) return;
+        if (text.length > MAX_QUESTION_CHARS) {
+          charCount.textContent =
+            '問題請勿超過 ' + MAX_QUESTION_CHARS + ' 字（目前 ' + text.length + ' 字）';
+          charCount.classList.add('visible', 'is-over');
+          inputEl.focus();
+          return;
+        }
 
         if (activeStreamCleanup) {
           activeStreamCleanup(true);

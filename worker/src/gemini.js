@@ -1,3 +1,4 @@
+import { normalizeGuardrailFlag } from './guardrail.js';
 import { SAFETY_SETTINGS, SYSTEM_INSTRUCTION } from './prompt.js';
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -175,7 +176,18 @@ const DEFAULT_META = {
   is_personal: false,
   needs_staff: false,
   is_crisis: false,
+  guardrail: 'normal',
 };
+
+/**
+ * 將用戶輸入隔離於 <user_query>...</user_query> 標籤內，防止標籤跳脫
+ */
+export function wrapUserQuery(rawText) {
+  const safe = String(rawText || '')
+    .replace(/<\/?\s*user_query\s*>/gi, '')
+    .trim();
+  return `<user_query>\n${safe}\n</user_query>`;
+}
 
 /**
  * 解析並徹底移除模型回覆結尾的 <!--HKSCS_META:{...}--> 隱藏標記（絕不顯示給用戶）
@@ -193,9 +205,10 @@ export function parseAndStripMeta(rawText) {
         is_personal: Boolean(parsed?.is_personal),
         needs_staff: Boolean(parsed?.needs_staff),
         is_crisis: Boolean(parsed?.is_crisis),
+        guardrail: normalizeGuardrailFlag(parsed?.guardrail),
       };
     } catch {
-      // 忽略格式異常的 JSON，維持預設 false
+      // 忽略格式異常的 JSON，維持預設值
     }
   }
 
@@ -234,15 +247,16 @@ export async function queryGeminiFileSearch({
     const role = turn.role === 'model' ? 'model' : 'user';
     const text = turn.text.trim();
     if (!text) continue;
+    const clipped = text.slice(0, 2000);
     contents.push({
       role,
-      parts: [{ text: text.slice(0, 2000) }],
+      parts: [{ text: role === 'user' ? wrapUserQuery(clipped) : clipped }],
     });
   }
 
   contents.push({
     role: 'user',
-    parts: [{ text: message }],
+    parts: [{ text: wrapUserQuery(message) }],
   });
 
   const payload = {

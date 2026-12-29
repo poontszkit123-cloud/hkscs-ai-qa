@@ -47,6 +47,12 @@ function formatSourcesCell(sources) {
     .join('\n');
 }
 
+function formatGuardrailFlag(flag) {
+  if (flag === 'injection_attempt') return '疑似誘導攔截';
+  if (flag === 'off_topic') return '離題拒答';
+  return '正常';
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
@@ -96,6 +102,7 @@ export default async function handler(req, res) {
       { header: '引用文章', key: 'sources', width: 44 },
       { header: '屬個人問題', key: 'is_personal', width: 12 },
       { header: '觸發轉介同工', key: 'handoff_triggered', width: 14 },
+      { header: '防護標記', key: 'guardrail_flag', width: 16 },
       { header: '使用模型', key: 'model_used', width: 24 },
     ];
 
@@ -122,13 +129,14 @@ export default async function handler(req, res) {
         sources: formatSourcesCell(r.sources),
         is_personal: r.is_personal ? '是' : '否',
         handoff_triggered: r.handoff_triggered ? '是' : '否',
+        guardrail_flag: formatGuardrailFlag(r.guardrail_flag),
         model_used: r.model_used || '',
       });
       added.eachCell((cell, colNumber) => {
         cell.font = { name: 'Microsoft JhengHei', size: 10.5 };
         cell.alignment = {
           vertical: 'top',
-          horizontal: [3, 4, 8, 9].includes(colNumber) ? 'center' : 'left',
+          horizontal: [3, 4, 8, 9, 10].includes(colNumber) ? 'center' : 'left',
           wrapText: true,
         };
       });
@@ -136,7 +144,7 @@ export default async function handler(req, res) {
 
     sheet.autoFilter = {
       from: 'A1',
-      to: 'J1',
+      to: 'K1',
     };
 
     const buffer = await workbook.xlsx.writeBuffer();

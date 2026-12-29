@@ -1,11 +1,16 @@
 import crypto from 'node:crypto';
 import { waitUntil } from '@vercel/functions';
 import { queryGeminiFileSearch } from '../src/gemini.js';
+import {
+  detectPromptInjection,
+  INJECTION_FIXED_REPLY,
+  normalizeGuardrailFlag,
+} from '../src/guardrail.js';
 import { readJsonBody, setCorsHeaders } from '../src/http.js';
-import { checkRateLimit } from '../src/rate-limit.js';
+import { checkBurstRateLimit, checkRateLimit } from '../src/rate-limit.js';
 import { getSessionCounters, isValidSessionId, logQaRecord } from '../src/supabase.js';
 
-const MAX_QUESTION_LENGTH = 500;
+const MAX_QUESTION_LENGTH = 600;
 const MAX_HISTORY_TURNS = 6; // 最多保留最近 6 輪（12 則訊息）
 
 function sanitizeHistory(rawHistory) {
@@ -88,6 +93,25 @@ export default async function handler(req, res) {
     return;
   }
 
+  const history = sanitizeHistory(body?.history);
+  const rawSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+  const sessionId = isValidSessionId(rawSessionId) ? rawSessionId : crypto.randomUUID();
+  const clientPersonalCount = Math.max(0, Math.floor(Number(body?.clientPersonalCount) || 0));
+
+  const burstLimitPerMinute = Number(process.env.RATE_LIMIT_PER_MINUTE) || 10;
+  const burstResult = await checkBurstRateLimit(req, {
+    sessionId,
+    limitPerMinute: burstLimitPerMinute,
+  });
+  if (!burstResult.allowed) {
+    res.setHeader('Retry-After', String(burstResult.retryAfterSeconds));
+    res.status(429).json({
+      error: '提問頻率過高，請稍候片刻再試。',
+      rateLimit: burstResult,
+    });
+    return;
+  }
+
   const limitPerHour = Number(process.env.RATE_LIMIT_PER_HOUR) || 25;
   const rateResult = await checkRateLimit(req, limitPerHour);
   if (!rateResult.allowed) {
@@ -99,16 +123,62 @@ export default async function handler(req, res) {
     return;
   }
 
-  const history = sanitizeHistory(body?.history);
-  const rawSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
-  const sessionId = isValidSessionId(rawSessionId) ? rawSessionId : crypto.randomUUID();
-  const clientPersonalCount = Math.max(0, Math.floor(Number(body?.clientPersonalCount) || 0));
-
   const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.1-flash-lite';
   const storeName = process.env.FILE_SEARCH_STORE_NAME || '';
   const supabaseUrl = process.env.SUPABASE_URL || '';
   const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+
+  // 第一層零 Token 硬門檻：高風險越獄／提示詞注入不呼叫 Gemini，直接回傳固定語句並背景記錄
+  if (detectPromptInjection(message)) {
+    const dbCounters = await getSessionCounters({
+      supabaseUrl,
+      serviceRoleKey: supabaseServiceRoleKey,
+      sessionId,
+    });
+    const prevTurn = dbCounters ? dbCounters.turnNumber : Math.floor(history.length / 2);
+    const prevPersonal = dbCounters ? dbCounters.personalTurnCount : clientPersonalCount;
+    const turnNumber = prevTurn + 1;
+
+    scheduleBackground(
+      logQaRecord({
+        supabaseUrl,
+        serviceRoleKey: supabaseServiceRoleKey,
+        record: {
+          session_id: sessionId,
+          turn_number: turnNumber,
+          personal_turn_count: prevPersonal,
+          question: message,
+          answer_summary: INJECTION_FIXED_REPLY,
+          sources: [],
+          is_personal: false,
+          handoff_triggered: false,
+          guardrail_flag: 'injection_attempt',
+          model_used: 'guardrail:zero-token',
+        },
+      })
+    );
+
+    res.status(200).json({
+      answer: INJECTION_FIXED_REPLY,
+      sources: [],
+      model: 'guardrail:zero-token',
+      region: process.env.VERCEL_REGION || 'local',
+      finishReason: 'GUARDRAIL_BLOCKED',
+      blocked: true,
+      guardrailFlag: 'injection_attempt',
+      sessionId,
+      turnNumber,
+      personalTurnCount: prevPersonal,
+      isPersonal: false,
+      handoff: null,
+      rateLimit: {
+        remaining: rateResult.remaining,
+        limit: rateResult.limit,
+      },
+    });
+    return;
+  }
 
   try {
     // 並行呼叫 Gemini 與讀取資料庫 session 計數，避免額外等待延遲
@@ -134,6 +204,7 @@ export default async function handler(req, res) {
     const isPersonal = Boolean(result.meta?.is_personal);
     const needsStaff = Boolean(result.meta?.needs_staff);
     const isCrisis = Boolean(result.meta?.is_crisis);
+    const guardrailFlag = isCrisis ? 'normal' : normalizeGuardrailFlag(result.meta?.guardrail);
 
     const turnNumber = prevTurn + 1;
     const personalTurnCount = prevPersonal + (isPersonal ? 1 : 0);
@@ -160,6 +231,7 @@ export default async function handler(req, res) {
           sources: result.sources,
           is_personal: isPersonal,
           handoff_triggered: handoffTriggered,
+          guardrail_flag: guardrailFlag,
           model_used: result.model,
         },
       })
@@ -172,6 +244,7 @@ export default async function handler(req, res) {
       region: process.env.VERCEL_REGION || 'local',
       finishReason: result.finishReason,
       blocked: result.blocked,
+      guardrailFlag,
       sessionId,
       turnNumber,
       personalTurnCount,

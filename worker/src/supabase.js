@@ -1,3 +1,5 @@
+import { normalizeGuardrailFlag } from './guardrail.js';
+
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 const HK_PHONE_REGEX = /(?:\+?852[\s-]?)?(?<!\d)[2-9]\d{3}[\s-]?\d{4}(?!\d)/g;
 
@@ -104,6 +106,7 @@ export async function logQaRecord({ supabaseUrl, serviceRoleKey, record }) {
       sources: Array.isArray(record.sources) ? record.sources : [],
       is_personal: Boolean(record.is_personal),
       handoff_triggered: Boolean(record.handoff_triggered),
+      guardrail_flag: normalizeGuardrailFlag(record.guardrail_flag),
       model_used: record.model_used ? String(record.model_used) : null,
     };
 
@@ -167,6 +170,8 @@ export function buildQaLogFilterParams({ q = '', from = '', to = '', filter = 'a
     params.set('is_personal', 'eq.true');
   } else if (filter === 'handoff') {
     params.set('handoff_triggered', 'eq.true');
+  } else if (filter === 'guardrail') {
+    params.set('guardrail_flag', 'in.(off_topic,injection_attempt)');
   }
 
   return params;
@@ -254,7 +259,7 @@ export async function queryQaLogs({
   const params = buildQaLogFilterParams({ q, from, to, filter });
   params.set(
     'select',
-    'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,model_used'
+    'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,model_used'
   );
   params.set('order', 'created_at.desc,turn_number.desc');
   params.set('limit', String(safePageSize));
@@ -300,7 +305,7 @@ export async function getSessionThread({ supabaseUrl, serviceRoleKey, sessionId 
   const params = new URLSearchParams({
     session_id: `eq.${sessionId.trim()}`,
     select:
-      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,model_used',
+      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,model_used',
     order: 'turn_number.asc,created_at.asc',
   });
 
@@ -346,7 +351,7 @@ export async function queryAllQaLogsForExport({
     const params = buildQaLogFilterParams({ q, from, to, filter });
     params.set(
       'select',
-      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,model_used'
+      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,model_used'
     );
     params.set('order', 'created_at.desc,turn_number.desc');
     params.set('limit', String(limit));

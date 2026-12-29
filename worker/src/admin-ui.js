@@ -87,6 +87,12 @@ export function renderAdminPage() {
       --badge-handoff-bg:    var(--color-error-50);
       --badge-handoff-fg:    var(--color-error-800);
       --badge-handoff-bd:    var(--color-error-600);
+      --badge-offtopic-bg:   #F3F0FA;
+      --badge-offtopic-fg:   #5B3E96;
+      --badge-offtopic-bd:   #B8A3E3;
+      --badge-inject-bg:     #FFF0F0;
+      --badge-inject-fg:     #9E1C1C;
+      --badge-inject-bd:     #DC6B6B;
       --shadow:              0 2px 12px rgba(42, 33, 27, 0.06);
       --shadow-lg:           0 12px 36px rgba(42, 33, 27, 0.18);
       --radius:              14px;
@@ -118,6 +124,12 @@ export function renderAdminPage() {
       --badge-handoff-bg:    var(--color-error-950);
       --badge-handoff-fg:    var(--color-error-300);
       --badge-handoff-bd:    var(--color-error-300);
+      --badge-offtopic-bg:   rgba(147, 112, 219, 0.16);
+      --badge-offtopic-fg:   #D6C2FF;
+      --badge-offtopic-bd:   rgba(196, 173, 255, 0.55);
+      --badge-inject-bg:     rgba(220, 60, 60, 0.2);
+      --badge-inject-fg:     #FFB4B4;
+      --badge-inject-bd:     rgba(255, 130, 130, 0.6);
       --shadow:              0 4px 20px rgba(0, 0, 0, 0.35);
       --shadow-lg:           0 16px 48px rgba(0, 0, 0, 0.55);
     }
@@ -551,6 +563,18 @@ export function renderAdminPage() {
       border-color: var(--badge-handoff-bd);
     }
 
+    .badge-offtopic {
+      background: var(--badge-offtopic-bg);
+      color: var(--badge-offtopic-fg);
+      border-color: var(--badge-offtopic-bd);
+    }
+
+    .badge-injection {
+      background: var(--badge-inject-bg);
+      color: var(--badge-inject-fg);
+      border-color: var(--badge-inject-bd);
+    }
+
     .mobile-list {
       display: none;
       flex-direction: column;
@@ -825,6 +849,7 @@ export function renderAdminPage() {
           <button type="button" class="tab-btn active" data-filter="all">全部</button>
           <button type="button" class="tab-btn" data-filter="personal">僅看個人問題</button>
           <button type="button" class="tab-btn" data-filter="handoff">僅看已觸發轉介同工</button>
+          <button type="button" class="tab-btn" data-filter="guardrail">僅看離題／疑似誘導攔截</button>
         </div>
       </section>
 
@@ -993,9 +1018,14 @@ export function renderAdminPage() {
 
       function renderBadges(row) {
         var parts = [];
+        if (row.guardrail_flag === 'injection_attempt') {
+          parts.push('<span class="badge badge-injection">🛡 疑似誘導攔截</span>');
+        } else if (row.guardrail_flag === 'off_topic') {
+          parts.push('<span class="badge badge-offtopic">🚫 離題拒答</span>');
+        }
         if (row.is_personal) {
           parts.push('<span class="badge badge-personal">個人問題 (' + Number(row.personal_turn_count || 0) + ')</span>');
-        } else {
+        } else if (row.guardrail_flag !== 'injection_attempt' && row.guardrail_flag !== 'off_topic') {
           parts.push('<span class="badge badge-normal">一般查詢</span>');
         }
         if (row.handoff_triggered) {

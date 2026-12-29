@@ -1,10 +1,11 @@
 const hourlyBuckets = new Map();
+const minuteBuckets = new Map();
 
-function pruneOldBuckets(currentHourBucket) {
-  if (hourlyBuckets.size < 500) return;
-  for (const [key, entry] of hourlyBuckets.entries()) {
-    if (entry.bucket < currentHourBucket) {
-      hourlyBuckets.delete(key);
+function pruneOldBuckets(buckets, currentBucket) {
+  if (buckets.size < 500) return;
+  for (const [key, entry] of buckets.entries()) {
+    if (entry.bucket < currentBucket) {
+      buckets.delete(key);
     }
   }
 }
@@ -60,13 +61,57 @@ export async function checkRateLimit(req, limitPerHour = 25) {
     };
   }
 
-  pruneOldBuckets(hourBucket);
+  pruneOldBuckets(hourlyBuckets, hourBucket);
   hourlyBuckets.set(key, { count: count + 1, bucket: hourBucket });
 
   return {
     allowed: true,
     limit,
     remaining: Math.max(0, limit - (count + 1)),
+    resetAt,
+    retryAfterSeconds,
+  };
+}
+
+/**
+ * 輕量記憶體每分鐘突發防狂刷限流（同時依 IP 與 sessionId 計數）
+ */
+export async function checkBurstRateLimit(req, { sessionId = '', limitPerMinute = 10 } = {}) {
+  const limit = Math.max(1, Number(limitPerMinute) || 10);
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const minuteBucket = Math.floor(now / 60000);
+  const resetAt = (minuteBucket + 1) * 60000;
+  const retryAfterSeconds = Math.max(1, Math.ceil((resetAt - now) / 1000));
+
+  const ipKey = `ip:${ip}:${minuteBucket}`;
+  const sid = typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : '';
+  const sidKey = sid ? `sid:${sid}:${minuteBucket}` : '';
+
+  const ipCount = minuteBuckets.get(ipKey)?.bucket === minuteBucket ? minuteBuckets.get(ipKey).count : 0;
+  const sidCount = sidKey && minuteBuckets.get(sidKey)?.bucket === minuteBucket ? minuteBuckets.get(sidKey).count : 0;
+  const maxCurrent = Math.max(ipCount, sidCount);
+
+  if (maxCurrent >= limit) {
+    return {
+      allowed: false,
+      limit,
+      remaining: 0,
+      resetAt,
+      retryAfterSeconds,
+    };
+  }
+
+  pruneOldBuckets(minuteBuckets, minuteBucket);
+  minuteBuckets.set(ipKey, { count: ipCount + 1, bucket: minuteBucket });
+  if (sidKey) {
+    minuteBuckets.set(sidKey, { count: sidCount + 1, bucket: minuteBucket });
+  }
+
+  return {
+    allowed: true,
+    limit,
+    remaining: Math.max(0, limit - (maxCurrent + 1)),
     resetAt,
     retryAfterSeconds,
   };
