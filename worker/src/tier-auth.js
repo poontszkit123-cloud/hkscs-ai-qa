@@ -156,14 +156,20 @@ export function getStaffSession(req) {
   return verifyStaffToken(token);
 }
 
-export function setStaffSessionCookie(req, res, { keyId, label }) {
-  const token = createStaffToken({ keyId, label }, STAFF_COOKIE_TTL_SECONDS);
+export function setStaffSessionCookie(
+  req,
+  res,
+  { keyId, label },
+  ttlSeconds = STAFF_COOKIE_TTL_SECONDS
+) {
+  const ttl = Math.max(60, Math.floor(Number(ttlSeconds) || STAFF_COOKIE_TTL_SECONDS));
+  const token = createStaffToken({ keyId, label }, ttl);
   const parts = [
     `${STAFF_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'HttpOnly',
     'Path=/',
     'SameSite=Lax',
-    `Max-Age=${STAFF_COOKIE_TTL_SECONDS}`,
+    `Max-Age=${ttl}`,
   ];
   if (isSecureRequest(req)) {
     parts.push('Secure');

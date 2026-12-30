@@ -7,6 +7,16 @@ const INTL_PHONE_REGEX = /\+\d{1,3}[\s-]?\d{2,4}[\s-]?\d{3,4}[\s-]?\d{3,4}(?!\d)
 const HK_PHONE_REGEX = /(?:\+?852[\s-]?)?(?<!\d)[2-9]\d{3}[\s-]?\d{4}(?!\d)/g;
 
 /**
+ * 標準化提問來源標記（僅允許 manual / starter / followup）
+ */
+export function normalizeQuestionSource(value) {
+  if (value === 'starter' || value === 'followup') {
+    return value;
+  }
+  return 'manual';
+}
+
+/**
  * 匿名遮蔽個人識別資訊（PII）：Email、香港身份證、香港電話、內地手機與國際電話皆替換為 [已隱藏]
  */
 export function maskPII(text) {
@@ -225,6 +235,7 @@ export async function logQaRecord({ supabaseUrl, serviceRoleKey, record }) {
       is_personal: Boolean(record.is_personal),
       handoff_triggered: Boolean(record.handoff_triggered),
       guardrail_flag: normalizeGuardrailFlag(record.guardrail_flag),
+      question_source: normalizeQuestionSource(record.question_source),
       user_tier: record.user_tier === 'staff' ? 'staff' : 'public',
       input_tokens: Math.max(0, Math.floor(Number(record.input_tokens) || 0)),
       output_tokens: Math.max(0, Math.floor(Number(record.output_tokens) || 0)),
@@ -353,6 +364,10 @@ export function buildQaLogFilterParams({ q = '', from = '', to = '', filter = 'a
     params.set('feedback', 'eq.down');
   } else if (filter === 'feedback_up') {
     params.set('feedback', 'eq.up');
+  } else if (filter === 'source_followup') {
+    params.set('question_source', 'eq.followup');
+  } else if (filter === 'source_starter') {
+    params.set('question_source', 'eq.starter');
   }
 
   return params;
@@ -440,7 +455,7 @@ export async function queryQaLogs({
   const params = buildQaLogFilterParams({ q, from, to, filter });
   params.set(
     'select',
-    'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,feedback,user_tier,input_tokens,output_tokens,model_used'
+    'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,feedback,question_source,user_tier,input_tokens,output_tokens,model_used'
   );
   params.set('order', 'created_at.desc,turn_number.desc');
   params.set('limit', String(safePageSize));
@@ -486,7 +501,7 @@ export async function getSessionThread({ supabaseUrl, serviceRoleKey, sessionId 
   const params = new URLSearchParams({
     session_id: `eq.${sessionId.trim()}`,
     select:
-      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,feedback,user_tier,input_tokens,output_tokens,model_used',
+      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,feedback,question_source,user_tier,input_tokens,output_tokens,model_used',
     order: 'turn_number.asc,created_at.asc',
   });
 
@@ -532,7 +547,7 @@ export async function queryAllQaLogsForExport({
     const params = buildQaLogFilterParams({ q, from, to, filter });
     params.set(
       'select',
-      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,feedback,user_tier,input_tokens,output_tokens,model_used'
+      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,feedback,question_source,user_tier,input_tokens,output_tokens,model_used'
     );
     params.set('order', 'created_at.desc,turn_number.desc');
     params.set('limit', String(limit));

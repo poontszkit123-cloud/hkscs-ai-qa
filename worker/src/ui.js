@@ -3341,7 +3341,10 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
               retryBtn.addEventListener('click', function () {
                 if (isLoading) return;
                 if (row.parentNode) row.parentNode.removeChild(row);
-                sendQuestion(retryText, { skipUserBubble: true });
+                sendQuestion(retryText, {
+                  skipUserBubble: true,
+                  source: options.retrySource || 'manual',
+                });
               });
               errActions.appendChild(retryBtn);
             }
@@ -3440,7 +3443,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
             chip.className = 'followup-chip';
             chip.textContent = '↳ ' + q;
             chip.addEventListener('click', function () {
-              sendQuestion(q);
+              sendQuestion(q, { source: 'followup' });
             });
             fuList.appendChild(chip);
           });
@@ -3663,6 +3666,10 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         }
 
         const skipUserBubble = Boolean(options && options.skipUserBubble);
+        const questionSource =
+          options && (options.source === 'starter' || options.source === 'followup')
+            ? options.source
+            : 'manual';
         const userRow = skipUserBubble ? null : appendUserMessage(text);
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         activeAbortController = controller;
@@ -3683,6 +3690,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
               history: history.slice(-12),
               sessionId: sessionId,
               clientPersonalCount: personalTurnCount,
+              questionSource: questionSource,
             }),
           };
           if (controller) {
@@ -3708,6 +3716,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
               animate: false,
               stickToBottom: keepBottom,
               retryText: text,
+              retrySource: questionSource,
               allowRetry: allowRetry,
             });
           } else {
@@ -3770,6 +3779,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
             appendAiMessage('網絡連線失敗，請檢查網絡後再試。', [], true, null, {
               animate: false,
               retryText: text,
+              retrySource: questionSource,
               allowRetry: true,
             });
           }
@@ -3797,7 +3807,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           btn.className = 'starter-btn';
           btn.textContent = q;
           btn.addEventListener('click', function () {
-            sendQuestion(q);
+            sendQuestion(q, { source: 'starter' });
           });
           starterGrid.appendChild(btn);
         });

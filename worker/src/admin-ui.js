@@ -99,6 +99,12 @@ export function renderAdminPage() {
       --badge-fb-down-bg:    #FDF1F0;
       --badge-fb-down-fg:    #8F1717;
       --badge-fb-down-bd:    #DC6B6B;
+      --badge-src-fu-bg:     #EEF8FC;
+      --badge-src-fu-fg:     #0A5F7D;
+      --badge-src-fu-bd:     #7CCCE6;
+      --badge-src-st-bg:     #F5F2EA;
+      --badge-src-st-fg:     #5C5045;
+      --badge-src-st-bd:     #C9BCA8;
       --shadow:              0 2px 12px rgba(42, 33, 27, 0.06);
       --shadow-lg:           0 12px 36px rgba(42, 33, 27, 0.18);
       --radius:              14px;
@@ -142,6 +148,12 @@ export function renderAdminPage() {
       --badge-fb-down-bg:    #2E1110;
       --badge-fb-down-fg:    #FCA5A5;
       --badge-fb-down-bd:    rgba(252, 165, 165, 0.55);
+      --badge-src-fu-bg:     rgba(73, 185, 223, 0.16);
+      --badge-src-fu-fg:     #8CE0FA;
+      --badge-src-fu-bd:     rgba(130, 218, 242, 0.5);
+      --badge-src-st-bg:     rgba(255, 255, 255, 0.08);
+      --badge-src-st-fg:     #E5DCCF;
+      --badge-src-st-bd:     rgba(255, 255, 255, 0.24);
       --shadow:              0 4px 20px rgba(0, 0, 0, 0.35);
       --shadow-lg:           0 16px 48px rgba(0, 0, 0, 0.55);
     }
@@ -225,6 +237,22 @@ export function renderAdminPage() {
       color: var(--text-primary);
     }
     .btn-ghost:disabled {
+      background: var(--disabled-bg);
+      color: var(--disabled-text);
+      border-color: var(--border-subtle);
+      cursor: not-allowed;
+    }
+
+    .btn-staff {
+      background: var(--accent-soft);
+      color: var(--link-color);
+      border: 1px solid var(--accent-border);
+    }
+    .btn-staff:hover:not(:disabled) {
+      background: var(--accent-soft-hover);
+      color: var(--text-primary);
+    }
+    .btn-staff:disabled {
       background: var(--disabled-bg);
       color: var(--disabled-text);
       border-color: var(--border-subtle);
@@ -611,6 +639,18 @@ export function renderAdminPage() {
       border-color: var(--badge-fb-down-bd);
     }
 
+    .badge-src-followup {
+      background: var(--badge-src-fu-bg);
+      color: var(--badge-src-fu-fg);
+      border-color: var(--badge-src-fu-bd);
+    }
+
+    .badge-src-starter {
+      background: var(--badge-src-st-bg);
+      color: var(--badge-src-st-fg);
+      border-color: var(--badge-src-st-bd);
+    }
+
     .mobile-list {
       display: none;
       flex-direction: column;
@@ -830,6 +870,7 @@ export function renderAdminPage() {
           </div>
         </div>
         <div class="top-actions">
+          <button id="enterStaffChatBtn" type="button" class="btn btn-staff" title="免輸入通行碼，直接以同工模式開啟 AI 性博士">🔑 同工模式 AI</button>
           <button id="exportBtn" type="button" class="btn btn-primary">匯出 Excel (.xlsx)</button>
           <button type="button" class="btn btn-ghost btn-theme theme-toggle-btn" title="切換深色／淺色模式">🌙</button>
           <a href="/" class="btn btn-ghost">返回問答頁</a>
@@ -890,6 +931,8 @@ export function renderAdminPage() {
           <button type="button" class="tab-btn" data-filter="staff">僅看同工</button>
           <button type="button" class="tab-btn" data-filter="feedback_down">👎 僅看待改善</button>
           <button type="button" class="tab-btn" data-filter="feedback_up">👍 僅看有幫助</button>
+          <button type="button" class="tab-btn" data-filter="source_followup">↳ 僅看延伸追問</button>
+          <button type="button" class="tab-btn" data-filter="source_starter">⚡ 僅看常見問題</button>
         </div>
       </section>
 
@@ -955,6 +998,7 @@ export function renderAdminPage() {
       var loginSubmit = document.getElementById('loginSubmit');
       var logoutBtn = document.getElementById('logoutBtn');
       var exportBtn = document.getElementById('exportBtn');
+      var enterStaffChatBtn = document.getElementById('enterStaffChatBtn');
 
       var statTotal = document.getElementById('statTotal');
       var statLast7 = document.getElementById('statLast7');
@@ -1090,6 +1134,11 @@ export function renderAdminPage() {
           parts.push('<span class="badge badge-fb-up">👍 有幫助</span>');
         } else if (row.feedback === 'down') {
           parts.push('<span class="badge badge-fb-down">👎 待改善</span>');
+        }
+        if (row.question_source === 'followup') {
+          parts.push('<span class="badge badge-src-followup">↳ 延伸追問</span>');
+        } else if (row.question_source === 'starter') {
+          parts.push('<span class="badge badge-src-starter">⚡ 常見問題</span>');
         }
         return '<div class="badges">' + parts.join('') + '</div>';
       }
@@ -1329,6 +1378,38 @@ export function renderAdminPage() {
           loadLogs();
         }
       });
+
+      // 一鍵以同工模式開啟 AI 性博士
+      if (enterStaffChatBtn) {
+        enterStaffChatBtn.addEventListener('click', async function () {
+          var originalLabel = enterStaffChatBtn.textContent;
+          enterStaffChatBtn.disabled = true;
+          enterStaffChatBtn.textContent = '進入中…';
+          try {
+            var res = await fetch('/api/admin/enter-staff', {
+              method: 'POST',
+              credentials: 'same-origin',
+            });
+            if (res.status === 401) {
+              showLogin();
+              return;
+            }
+            var data = await res.json().catch(function () { return {}; });
+            if (!res.ok) {
+              statusMsg.textContent = data.error || '無法切換至同工模式，請稍後再試。';
+              statusMsg.classList.remove('hidden');
+              return;
+            }
+            window.location.href = data.redirect || '/';
+          } catch (err) {
+            statusMsg.textContent = '網絡連線失敗，請稍後再試。';
+            statusMsg.classList.remove('hidden');
+          } finally {
+            enterStaffChatBtn.disabled = false;
+            enterStaffChatBtn.textContent = originalLabel;
+          }
+        });
+      }
 
       // 一鍵匯出 Excel
       exportBtn.addEventListener('click', function () {

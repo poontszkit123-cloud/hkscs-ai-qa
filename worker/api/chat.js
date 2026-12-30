@@ -24,6 +24,7 @@ import {
   incrementDailyUsage,
   isValidUuidV4,
   logQaRecord,
+  normalizeQuestionSource,
 } from '../src/supabase.js';
 import {
   createFeedbackToken,
@@ -152,6 +153,7 @@ export default async function handler(req, res) {
   const rawSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
   const sessionId = isValidUuidV4(rawSessionId) ? rawSessionId.toLowerCase() : crypto.randomUUID();
   const clientPersonalCount = Math.max(0, Math.floor(Number(body?.clientPersonalCount) || 0));
+  const questionSource = normalizeQuestionSource(body?.questionSource);
 
   const burstLimitPerMinute = Number(process.env.RATE_LIMIT_PER_MINUTE) || 10;
   const burstResult = await checkBurstRateLimit(req, {
@@ -223,6 +225,7 @@ export default async function handler(req, res) {
           is_personal: false,
           handoff_triggered: false,
           guardrail_flag: 'injection_attempt',
+          question_source: questionSource,
           user_tier: userTier,
           input_tokens: 0,
           output_tokens: 0,
@@ -241,6 +244,7 @@ export default async function handler(req, res) {
       guardrailFlag: 'injection_attempt',
       followUps: [],
       feedbackToken: null,
+      questionSource,
       userTier,
       usage: { inputTokens: 0, outputTokens: 0 },
       sessionId,
@@ -282,6 +286,7 @@ export default async function handler(req, res) {
           is_personal: false,
           handoff_triggered: false,
           guardrail_flag: 'off_topic',
+          question_source: questionSource,
           user_tier: userTier,
           input_tokens: 0,
           output_tokens: 0,
@@ -300,6 +305,7 @@ export default async function handler(req, res) {
       guardrailFlag: 'off_topic',
       followUps: [],
       feedbackToken: null,
+      questionSource,
       userTier,
       usage: { inputTokens: 0, outputTokens: 0 },
       sessionId,
@@ -358,6 +364,7 @@ export default async function handler(req, res) {
             is_personal: true,
             handoff_triggered: true,
             guardrail_flag: 'normal',
+            question_source: questionSource,
             user_tier: userTier,
             input_tokens: 0,
             output_tokens: 0,
@@ -506,6 +513,7 @@ export default async function handler(req, res) {
           is_personal: isPersonal,
           handoff_triggered: handoffTriggered,
           guardrail_flag: guardrailFlag,
+          question_source: questionSource,
           user_tier: userTier,
           input_tokens: result.usage?.inputTokens || 0,
           output_tokens: result.usage?.outputTokens || 0,
@@ -524,6 +532,7 @@ export default async function handler(req, res) {
       guardrailFlag,
       followUps,
       feedbackToken,
+      questionSource,
       userTier,
       topKUsed: result.topKUsed,
       metadataFilterUsed: result.metadataFilterUsed,
