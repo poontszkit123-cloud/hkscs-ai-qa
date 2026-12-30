@@ -10,9 +10,25 @@ function sha256Buffer(value) {
 }
 
 function getSigningSecret() {
+  const dedicated = String(process.env.SESSION_SIGNING_SECRET || '').trim();
+  if (dedicated) {
+    return sha256Buffer(`hkscs-admin-cookie-v2:${dedicated}`);
+  }
   const adminPw = process.env.ADMIN_PASSWORD || '';
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
   return sha256Buffer(`hkscs-admin-cookie-v1:${adminPw}:${serviceKey}`);
+}
+
+function appendCookieHeader(res, cookieList) {
+  const list = Array.isArray(cookieList) ? cookieList : [cookieList];
+  const existing = res.getHeader?.('Set-Cookie');
+  if (!existing) {
+    res.setHeader('Set-Cookie', list.length === 1 ? list[0] : list);
+  } else if (Array.isArray(existing)) {
+    res.setHeader('Set-Cookie', [...existing, ...list]);
+  } else {
+    res.setHeader('Set-Cookie', [String(existing), ...list]);
+  }
 }
 
 /**
@@ -118,9 +134,9 @@ function isSecureRequest(req) {
 }
 
 /**
- * 同源 CSRF 防護：若請求帶 Origin 或 Referer 標頭，必須與本服務來源完全一致
+ * 同源 CSRF 防護：要求請求帶 Origin 或 Referer，且必須與本服務來源完全一致
  */
-export function verifyAdminSameOrigin(req) {
+export function verifyAdminSameOrigin(req, { requireHeader = true } = {}) {
   const expectedOrigin = getRequestOrigin(req).toLowerCase();
   const originHeader = String(req?.headers?.origin || '').trim();
   if (originHeader) {
@@ -140,7 +156,7 @@ export function verifyAdminSameOrigin(req) {
     }
   }
 
-  return true;
+  return !requireHeader;
 }
 
 export function setAdminSessionCookie(req, res) {
@@ -157,7 +173,7 @@ export function setAdminSessionCookie(req, res) {
   if (secure) {
     parts.push('Secure');
   }
-  res.setHeader('Set-Cookie', parts.join('; '));
+  appendCookieHeader(res, parts.join('; '));
   return token;
 }
 
@@ -176,7 +192,7 @@ export function clearAdminSessionCookie(req, res) {
       `${ADMIN_COOKIE_NAME}=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0`
     );
   }
-  res.setHeader('Set-Cookie', cookiesToClear);
+  appendCookieHeader(res, cookiesToClear);
 }
 
 export function isAdminAuthenticated(req) {

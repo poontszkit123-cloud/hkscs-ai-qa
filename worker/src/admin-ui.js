@@ -1,9 +1,15 @@
 import { APPLE_PHD_FAVICON_DATA_URI, renderApplePhdSvg } from './logo.js';
 
-export function renderAdminPage() {
-  const headerLogo = renderApplePhdSvg({ size: 36, idSuffix: 'adm-hdr', className: 'logo-svg' });
-  const loginLogo = renderApplePhdSvg({ size: 56, idSuffix: 'adm-login', className: 'logo-svg' });
+function sanitizeNonce(nonce) {
+  return String(nonce || '').replace(/[^A-Za-z0-9+/=_-]/g, '');
+}
 
+function buildNonceAttr(nonce) {
+  const safe = sanitizeNonce(nonce);
+  return safe ? ` nonce="${safe}"` : '';
+}
+
+function renderAdminHead({ nonceAttr }) {
   return `<!DOCTYPE html>
 <html lang="zh-Hant-HK">
 <head>
@@ -12,7 +18,7 @@ export function renderAdminPage() {
   <meta name="robots" content="noindex, nofollow" />
   <title>同工管理後台｜香港性文化學會 AI 性博士</title>
   <link rel="icon" type="image/svg+xml" href="${APPLE_PHD_FAVICON_DATA_URI}" />
-  <script>
+  <script${nonceAttr}>
     (function () {
       try {
         var saved = localStorage.getItem('hkscs-theme');
@@ -21,8 +27,10 @@ export function renderAdminPage() {
         }
       } catch (e) {}
     })();
-  </script>
-  <style>
+  </script>`;
+}
+
+const ADMIN_SHARED_STYLES = `  <style>
     :root {
       --color-neutral-50:  #f8f5ef;
       --color-neutral-100: #f1ebe1;
@@ -834,11 +842,17 @@ export function renderAdminPage() {
       .modal-backdrop { padding: 0; align-items: flex-end; }
       .modal-card { max-height: 92dvh; border-radius: 16px 16px 0 0; }
     }
-  </style>
+  </style>`;
+
+export function renderAdminLoginPage({ nonce = '' } = {}) {
+  const nonceAttr = buildNonceAttr(nonce);
+  const loginLogo = renderApplePhdSvg({ size: 56, idSuffix: 'adm-login', className: 'logo-svg' });
+
+  return `${renderAdminHead({ nonceAttr })}
+${ADMIN_SHARED_STYLES}
 </head>
 <body>
-  <!-- 登入畫面 -->
-  <section id="loginView" class="login-wrap hidden">
+  <section id="loginView" class="login-wrap">
     <div class="login-card">
       <div class="logo-halo login" aria-hidden="true">${loginLogo}</div>
       <h1>香港性文化學會｜同工後台</h1>
@@ -858,8 +872,73 @@ export function renderAdminPage() {
     </div>
   </section>
 
-  <!-- 管理主畫面 -->
-  <div id="dashboardView" class="hidden">
+  <script${nonceAttr}>
+    (function () {
+      var loginForm = document.getElementById('loginForm');
+      var passwordInput = document.getElementById('adminPassword');
+      var loginError = document.getElementById('loginError');
+      var loginSubmit = document.getElementById('loginSubmit');
+
+      function syncThemeButtons() {
+        var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        document.querySelectorAll('.theme-toggle-btn').forEach(function (btn) {
+          btn.textContent = isDark ? '☀️' : '🌙';
+          btn.setAttribute('title', isDark ? '切換至淺色模式' : '切換至深色模式');
+        });
+      }
+      document.querySelectorAll('.theme-toggle-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme', next);
+          try { localStorage.setItem('hkscs-theme', next); } catch (e) {}
+          syncThemeButtons();
+        });
+      });
+      syncThemeButtons();
+      if (passwordInput) passwordInput.focus();
+
+      loginForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        loginError.classList.add('hidden');
+        loginSubmit.disabled = true;
+
+        try {
+          var res = await fetch('/api/admin/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ password: passwordInput.value }),
+          });
+          var data = await res.json().catch(function () { return {}; });
+          if (!res.ok) {
+            loginError.textContent = data.error || '登入失敗，請確認密碼。';
+            loginError.classList.remove('hidden');
+            return;
+          }
+          passwordInput.value = '';
+          window.location.replace('/admin');
+        } catch (err) {
+          loginError.textContent = '網絡連線失敗，請稍後再試。';
+          loginError.classList.remove('hidden');
+        } finally {
+          loginSubmit.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+export function renderAdminDashboardPage({ nonce = '' } = {}) {
+  const nonceAttr = buildNonceAttr(nonce);
+  const headerLogo = renderApplePhdSvg({ size: 36, idSuffix: 'adm-hdr', className: 'logo-svg' });
+
+  return `${renderAdminHead({ nonceAttr })}
+${ADMIN_SHARED_STYLES}
+</head>
+<body>
+  <div id="dashboardView">
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand">
@@ -988,14 +1067,8 @@ export function renderAdminPage() {
     </div>
   </div>
 
-  <script>
+  <script${nonceAttr}>
     (function () {
-      var loginView = document.getElementById('loginView');
-      var dashboardView = document.getElementById('dashboardView');
-      var loginForm = document.getElementById('loginForm');
-      var passwordInput = document.getElementById('adminPassword');
-      var loginError = document.getElementById('loginError');
-      var loginSubmit = document.getElementById('loginSubmit');
       var logoutBtn = document.getElementById('logoutBtn');
       var exportBtn = document.getElementById('exportBtn');
       var enterStaffChatBtn = document.getElementById('enterStaffChatBtn');
@@ -1091,15 +1164,13 @@ export function renderAdminPage() {
         return p.toString();
       }
 
-      function showLogin() {
-        dashboardView.classList.add('hidden');
-        loginView.classList.remove('hidden');
-        passwordInput.focus();
+      function isSafeHttpUrl(raw) {
+        if (typeof raw !== 'string') return false;
+        return /^https?:\\/\\//i.test(raw.trim());
       }
 
-      function showDashboard() {
-        loginView.classList.add('hidden');
-        dashboardView.classList.remove('hidden');
+      function showLogin() {
+        window.location.replace('/admin');
       }
 
       function formatTokenPair(row) {
@@ -1257,8 +1328,8 @@ export function renderAdminPage() {
             if (Array.isArray(m.sources) && m.sources.length > 0) {
               srcHtml = '<div class="turn-sources">' + m.sources.map(function (s) {
                 var title = escapeHtml(s.title || s.url || '引用文章');
-                if (s.url) {
-                  return '<a href="' + escapeHtml(s.url) + '" target="_blank" rel="noopener noreferrer">' + title + ' ↗</a>';
+                if (isSafeHttpUrl(s.url)) {
+                  return '<a href="' + escapeHtml(s.url.trim()) + '" target="_blank" rel="noopener noreferrer">' + title + ' ↗</a>';
                 }
                 return '<span>' + title + '</span>';
               }).join('') + '</div>';
@@ -1294,36 +1365,7 @@ export function renderAdminPage() {
         }
       });
 
-      // 登入／登出
-      loginForm.addEventListener('submit', async function (e) {
-        e.preventDefault();
-        loginError.classList.add('hidden');
-        loginSubmit.disabled = true;
-
-        try {
-          var res = await fetch('/api/admin/auth', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({ password: passwordInput.value }),
-          });
-          var data = await res.json().catch(function () { return {}; });
-          if (!res.ok) {
-            loginError.textContent = data.error || '登入失敗，請確認密碼。';
-            loginError.classList.remove('hidden');
-            return;
-          }
-          passwordInput.value = '';
-          showDashboard();
-          loadLogs();
-        } catch (err) {
-          loginError.textContent = '網絡連線失敗，請稍後再試。';
-          loginError.classList.remove('hidden');
-        } finally {
-          loginSubmit.disabled = false;
-        }
-      });
-
+      // 登出（同時清除後台與同工模式 Cookie 並重載回登入頁）
       logoutBtn.addEventListener('click', async function () {
         await fetch('/api/admin/auth', { method: 'DELETE', credentials: 'same-origin' }).catch(function () {});
         showLogin();
@@ -1417,21 +1459,16 @@ export function renderAdminPage() {
         window.location.href = url;
       });
 
-      // 初始檢查登入狀態
-      fetch('/api/admin/auth', { credentials: 'same-origin' })
-        .then(function (res) {
-          if (res.ok) {
-            showDashboard();
-            loadLogs();
-          } else {
-            showLogin();
-          }
-        })
-        .catch(function () {
-          showLogin();
-        });
+      // 伺服器端已完成驗證，直接載入紀錄
+      loadLogs();
     })();
   </script>
 </body>
 </html>`;
+}
+
+export function renderAdminPage({ authenticated = false, nonce = '' } = {}) {
+  return authenticated
+    ? renderAdminDashboardPage({ nonce })
+    : renderAdminLoginPage({ nonce });
 }

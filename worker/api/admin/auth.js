@@ -10,11 +10,13 @@ import { readJsonBody } from '../../src/http.js';
 import { checkRateLimit, getClientIp } from '../../src/rate-limit.js';
 import {
   clearAdminLoginFailures,
-  countRecentAdminFailures,
+  getAdminFailureCounts,
   recordAdminLoginFailure,
 } from '../../src/supabase.js';
+import { clearStaffSessionCookie } from '../../src/tier-auth.js';
 
-const LOGIN_LOCKOUT_THRESHOLD = 10; // 15 分鐘內錯誤達 10 次即鎖定（跨實例）
+const LOGIN_LOCKOUT_THRESHOLD = 10; // 15 分鐘內單一 IP 錯誤達 10 次即鎖定（跨實例）
+const GLOBAL_LOCKOUT_THRESHOLD = 30; // 15 分鐘內全站總錯誤達 30 次即短鎖（防多 IP 爆破）
 const LOGIN_LOCKOUT_WINDOW_MINUTES = 15;
 
 export default async function handler(req, res) {
@@ -46,15 +48,28 @@ export default async function handler(req, res) {
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
     const ipHash = hashClientIp(getClientIp(req));
 
-    const recentFailures = await countRecentAdminFailures({
+    const failureStats = await getAdminFailureCounts({
       supabaseUrl,
       serviceRoleKey,
       ipHash,
       windowMinutes: LOGIN_LOCKOUT_WINDOW_MINUTES,
     });
-    if (recentFailures >= LOGIN_LOCKOUT_THRESHOLD) {
+    if (!failureStats.ok) {
+      res.status(503).json({
+        error: '安全驗證服務暫時無法連線，為保障系統安全暫停登入，請稍後再試。',
+      });
+      return;
+    }
+    if (failureStats.ipFailures >= LOGIN_LOCKOUT_THRESHOLD) {
       res.setHeader('Retry-After', String(LOGIN_LOCKOUT_WINDOW_MINUTES * 60));
       res.status(429).json({ error: '密碼錯誤次數過多，請 15 分鐘後再試。' });
+      return;
+    }
+    if (failureStats.globalFailures >= GLOBAL_LOCKOUT_THRESHOLD) {
+      res.setHeader('Retry-After', String(LOGIN_LOCKOUT_WINDOW_MINUTES * 60));
+      res.status(429).json({
+        error: '系統偵測到異常頻繁的登入嘗試，已暫時鎖定後台登入 15 分鐘。',
+      });
       return;
     }
 
@@ -91,7 +106,9 @@ export default async function handler(req, res) {
       res.status(403).json({ error: '不允許跨來源登出請求。' });
       return;
     }
+    // 登出後台時一併撤銷同工模式 Cookie，避免共用電腦殘留高配額權限
     clearAdminSessionCookie(req, res);
+    clearStaffSessionCookie(req, res);
     res.status(200).json({ ok: true });
     return;
   }

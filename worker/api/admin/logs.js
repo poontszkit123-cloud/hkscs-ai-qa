@@ -1,4 +1,5 @@
 import { requireAdminAuth } from '../../src/admin-auth.js';
+import { checkBurstRateLimit } from '../../src/rate-limit.js';
 import {
   getAdminStats,
   getSessionThread,
@@ -15,6 +16,16 @@ export default async function handler(req, res) {
 
   if (req.method !== 'GET') {
     res.status(405).json({ error: '僅支援 GET 請求。' });
+    return;
+  }
+
+  const burst = await checkBurstRateLimit(req, {
+    sessionId: 'admin-logs',
+    limitPerMinute: 60,
+  });
+  if (!burst.allowed) {
+    res.setHeader('Retry-After', String(burst.retryAfterSeconds));
+    res.status(429).json({ error: '查詢過於頻繁，請稍候片刻再試。' });
     return;
   }
 

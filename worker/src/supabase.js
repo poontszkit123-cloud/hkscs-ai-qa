@@ -327,9 +327,10 @@ export function buildQaLogFilterParams({ q = '', from = '', to = '', filter = 'a
 
   const keyword = String(q || '')
     .trim()
-    .replace(/[*%,()]/g, ' ')
+    .replace(/[*%,()_\\]/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim()
+    .slice(0, 100);
   if (keyword) {
     params.set('question', `ilike.*${keyword}*`);
   }
@@ -580,9 +581,10 @@ export async function queryAllQaLogsForExport({
 }
 
 /**
- * 跨實例後台防爆破：統計過去 N 分鐘內同一 IP Hash 的密碼錯誤次數
+ * 跨實例後台防爆破（Fail-Closed）：同時統計過去 N 分鐘內「單一 IP」與「全站總計」密碼錯誤次數。
+ * 若資料庫已設定但查詢失敗／逾時，回傳 ok: false，由呼叫端拒絕登入而非靜默放行。
  */
-export async function countRecentAdminFailures({
+export async function getAdminFailureCounts({
   supabaseUrl,
   serviceRoleKey,
   ipHash,
@@ -590,27 +592,76 @@ export async function countRecentAdminFailures({
 }) {
   const base = getBaseUrl(supabaseUrl);
   const key = String(serviceRoleKey || '').trim();
-  if (!base || !key || !ipHash) return 0;
+  if (!base || !key) {
+    return { ok: true, configured: false, ipFailures: 0, globalFailures: 0 };
+  }
 
   try {
     const sinceIso = new Date(Date.now() - windowMinutes * 60 * 1000).toISOString();
-    const params = new URLSearchParams({
-      ip_hash: `eq.${ipHash}`,
+    const globalParams = new URLSearchParams({
       created_at: `gte.${sinceIso}`,
       select: 'id',
       limit: '0',
     });
-    const res = await fetch(`${base}/rest/v1/admin_login_attempts?${params.toString()}`, {
-      method: 'GET',
-      headers: buildSupabaseHeaders(key, { Prefer: 'count=exact' }),
-      signal: AbortSignal.timeout(2500),
-    });
-    if (!res.ok) return 0;
-    return parseContentRangeCount(res.headers.get('content-range'));
+    const requests = [
+      fetch(`${base}/rest/v1/admin_login_attempts?${globalParams.toString()}`, {
+        method: 'GET',
+        headers: buildSupabaseHeaders(key, { Prefer: 'count=exact' }),
+        signal: AbortSignal.timeout(3000),
+      }),
+    ];
+    if (ipHash) {
+      const ipParams = new URLSearchParams({
+        ip_hash: `eq.${ipHash}`,
+        created_at: `gte.${sinceIso}`,
+        select: 'id',
+        limit: '0',
+      });
+      requests.push(
+        fetch(`${base}/rest/v1/admin_login_attempts?${ipParams.toString()}`, {
+          method: 'GET',
+          headers: buildSupabaseHeaders(key, { Prefer: 'count=exact' }),
+          signal: AbortSignal.timeout(3000),
+        })
+      );
+    }
+
+    const responses = await Promise.all(requests);
+    for (const res of responses) {
+      if (!res.ok) {
+        console.warn('[supabase] getAdminFailureCounts HTTP', res.status);
+        return { ok: false, configured: true, ipFailures: 0, globalFailures: 0 };
+      }
+    }
+
+    const globalFailures = parseContentRangeCount(responses[0].headers.get('content-range'));
+    const ipFailures = responses[1]
+      ? parseContentRangeCount(responses[1].headers.get('content-range'))
+      : 0;
+
+    return { ok: true, configured: true, ipFailures, globalFailures };
   } catch (err) {
-    console.warn('[supabase] countRecentAdminFailures failed:', err?.message || err);
-    return 0;
+    console.warn('[supabase] getAdminFailureCounts failed:', err?.message || err);
+    return { ok: false, configured: true, ipFailures: 0, globalFailures: 0 };
   }
+}
+
+/**
+ * 跨實例後台防爆破（相容舊呼叫）：統計過去 N 分鐘內同一 IP Hash 的密碼錯誤次數
+ */
+export async function countRecentAdminFailures({
+  supabaseUrl,
+  serviceRoleKey,
+  ipHash,
+  windowMinutes = 15,
+}) {
+  const res = await getAdminFailureCounts({
+    supabaseUrl,
+    serviceRoleKey,
+    ipHash,
+    windowMinutes,
+  });
+  return res.ok ? res.ipFailures : Number.MAX_SAFE_INTEGER;
 }
 
 /**

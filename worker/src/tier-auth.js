@@ -30,6 +30,10 @@ function sha256Buffer(value) {
 }
 
 function getTierSigningSecret() {
+  const dedicated = String(process.env.SESSION_SIGNING_SECRET || '').trim();
+  if (dedicated) {
+    return sha256Buffer(`hkscs-tier-cookie-v2:${dedicated}`);
+  }
   const adminPw = process.env.ADMIN_PASSWORD || '';
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
   const staffKeys = process.env.STAFF_ACCESS_KEYS || '';
