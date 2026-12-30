@@ -336,6 +336,8 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
     .starter-btn:focus-visible,
     .source-card:focus-visible,
     .copy-btn:focus-visible,
+    .retry-btn:focus-visible,
+    .cancel-query-btn:focus-visible,
     .send-btn:focus-visible,
     .speech-bubble:focus-visible,
     textarea:focus-visible,
@@ -1297,6 +1299,49 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       flex-shrink: 0;
     }
 
+    .error-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .retry-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--status-error-border);
+      background: var(--bg-surface);
+      color: var(--status-error-text);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.3;
+      cursor: pointer;
+      transition: background-color 0.15s ease, transform 0.12s ease;
+    }
+
+    .retry-btn:hover {
+      background: var(--status-error-bg);
+    }
+
+    .retry-btn:active {
+      transform: scale(0.98);
+    }
+
+    .retry-btn.is-secondary {
+      border-color: var(--border-control);
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .retry-btn.is-secondary:hover {
+      background: var(--accent-soft);
+      color: var(--text-primary);
+    }
+
     .md-content .stream-pending {
       display: none !important;
     }
@@ -1399,6 +1444,40 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       font-size: 0.92em;
     }
 
+    .md-table-wrap {
+      overflow-x: auto;
+      margin: 10px 0;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .md-content table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+
+    .md-content th,
+    .md-content td {
+      padding: 7px 10px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-subtle);
+      vertical-align: top;
+    }
+
+    .md-content th {
+      background: var(--bg-surface-alt);
+      font-weight: 700;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+
+    .md-content tbody tr:last-child td {
+      border-bottom: none;
+    }
+
     .sources-box {
       margin-top: 14px;
       padding-top: 12px;
@@ -1432,6 +1511,21 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       text-decoration: none;
       line-height: 1.35;
       transition: background-color 0.15s ease;
+    }
+
+    .source-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.35;
+      background: var(--bg-surface);
+      border: 1px solid var(--accent-border);
+      color: var(--text-secondary);
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
 
     .source-card:hover {
@@ -1494,6 +1588,34 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       line-height: 1.45;
     }
 
+    .typing-stage-text {
+      transition: opacity 0.18s ease;
+    }
+
+    .typing-stage-text.is-fading {
+      opacity: 0.35;
+    }
+
+    .cancel-query-btn {
+      margin-left: 4px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border-control);
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 1.35;
+      cursor: pointer;
+      transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .cancel-query-btn:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--text-primary);
+    }
+
     .dots {
       display: inline-flex;
       gap: 4px;
@@ -1519,7 +1641,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       flex-shrink: 0;
       background: var(--bg-surface);
       border-top: 1px solid var(--border-subtle);
-      padding: ${isEmbed ? '10px 12px' : '12px 22px'};
+      padding: ${isEmbed ? '10px 12px calc(10px + env(safe-area-inset-bottom, 0px))' : '12px 22px calc(12px + env(safe-area-inset-bottom, 0px))'};
     }
 
     .composer {
@@ -1971,7 +2093,15 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         line-height: 1.38;
       }
       .composer-wrap {
-        padding: 10px 12px;
+        padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+      }
+      textarea {
+        font-size: 16px;
+        line-height: 22px;
+        padding: 9px 14px;
+      }
+      .staff-input {
+        font-size: 16px;
       }
     }
   </style>
@@ -2055,6 +2185,17 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
     </div>
   </div>
 
+  <div id="resetModal" class="staff-modal hidden" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle">
+    <div class="staff-modal-card">
+      <h2 id="resetModalTitle" class="staff-modal-title">開始新對話？</h2>
+      <p class="staff-modal-desc">目前對話已有多輪紀錄，確定要清除畫面上的對話並開始全新提問嗎？</p>
+      <div class="staff-modal-actions">
+        <button id="resetCancelBtn" type="button" class="btn-ghost">取消</button>
+        <button id="resetConfirmBtn" type="button" class="send-btn" style="height:36px;padding:0 16px;font-size:13px;">確定清除</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     (function () {
       const STARTERS = ${starterJson};
@@ -2103,10 +2244,14 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       const themeToggle = document.getElementById('themeToggle');
       const charCount = document.getElementById('charCount');
 
+      const CHAT_STATE_KEY = 'hkscs-chat-state-v1';
       let history = [];
+      let transcript = [];
       let isLoading = false;
       let thinkSeq = 0;
       let personalTurnCount = 0;
+      let activeAbortController = null;
+      let activeLoadingCleanup = null;
 
       // === 匿名 Session ID（嚴格 UUID v4，僅存於 sessionStorage，按「新對話」時重置）===
       function generateSessionId() {
@@ -2147,6 +2292,24 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           sessionStorage.setItem('hkscs-session-id', created);
         } catch (e) {}
         return created;
+      }
+
+      function saveChatState() {
+        try {
+          var payload = {
+            sessionId: sessionId,
+            personalTurnCount: personalTurnCount,
+            history: history.slice(-12),
+            transcript: transcript.slice(-30),
+          };
+          sessionStorage.setItem(CHAT_STATE_KEY, JSON.stringify(payload));
+        } catch (e) {}
+      }
+
+      function clearChatState() {
+        try {
+          sessionStorage.removeItem(CHAT_STATE_KEY);
+        } catch (e) {}
       }
 
       let sessionId = getOrCreateSessionId();
@@ -2303,8 +2466,6 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         }
       });
 
-      startIntroTypewriter();
-
       // 深色／淺色手動切換（預設淺色，記憶於 localStorage）
       function syncThemeButton() {
         var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -2350,6 +2511,25 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         return s;
       }
 
+      function splitTableCells(line) {
+        var trimmed = String(line || '').trim();
+        if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+        if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1);
+        return trimmed.split('|').map(function (cell) {
+          return cell.trim();
+        });
+      }
+
+      function isTableSeparator(line) {
+        var trimmed = String(line || '').trim();
+        if (trimmed.indexOf('|') === -1) return false;
+        var cells = splitTableCells(trimmed);
+        if (cells.length < 2) return false;
+        return cells.every(function (cell) {
+          return /^:?-{3,}:?$/.test(cell);
+        });
+      }
+
       function renderMarkdown(rawText) {
         const lines = String(rawText || '').replace(/\\r\\n/g, '\\n').split('\\n');
         const html = [];
@@ -2369,6 +2549,36 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           if (!trimmed) {
             closeList();
             continue;
+          }
+
+          if (trimmed.indexOf('|') !== -1 && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+            const headers = splitTableCells(trimmed);
+            if (headers.length >= 2) {
+              closeList();
+              const colCount = headers.length;
+              html.push('<div class="md-table-wrap"><table><thead><tr>');
+              for (let c = 0; c < colCount; c++) {
+                html.push('<th>' + formatInline(escapeHtml(headers[c])) + '</th>');
+              }
+              html.push('</tr></thead><tbody>');
+              i += 2;
+              while (i < lines.length) {
+                const rowTrimmed = lines[i].trim();
+                if (!rowTrimmed || rowTrimmed.indexOf('|') === -1) {
+                  i -= 1;
+                  break;
+                }
+                const cells = splitTableCells(rowTrimmed);
+                html.push('<tr>');
+                for (let c = 0; c < colCount; c++) {
+                  html.push('<td>' + formatInline(escapeHtml(cells[c] || '')) + '</td>');
+                }
+                html.push('</tr>');
+                i += 1;
+              }
+              html.push('</tbody></table></div>');
+              continue;
+            }
           }
 
           if (/^---+$/.test(trimmed)) {
@@ -2729,6 +2939,19 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
 
       loadQuotaStatus();
 
+      function isMobileOrTouchDevice() {
+        try {
+          if (typeof window.matchMedia === 'function') {
+            if (window.matchMedia('(pointer: coarse)').matches) return true;
+            if (window.matchMedia('(hover: none)').matches) return true;
+          }
+          if (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')) {
+            return true;
+          }
+        } catch (e) {}
+        return false;
+      }
+
       function autoResize() {
         inputEl.style.height = '44px';
         if (inputEl.value.length > 0 && inputEl.scrollHeight > 44) {
@@ -2754,12 +2977,44 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         }
         var ta = document.createElement('textarea');
         ta.value = text;
+        ta.setAttribute('readonly', '');
         ta.style.position = 'fixed';
         ta.style.opacity = '0';
         document.body.appendChild(ta);
         ta.select();
         document.execCommand('copy');
         document.body.removeChild(ta);
+      }
+
+      function formatSourceBadge(src) {
+        if (!src || typeof src !== 'object') return '';
+        if (src.type === 'page') return '學會資訊';
+        if (src.type === 'custom') return '學會文件';
+        if (typeof src.date === 'string') {
+          var ymMatch = src.date.match(/^(\\d{4}-\\d{2})/);
+          if (ymMatch) return ymMatch[1];
+          var yMatch = src.date.match(/^(\\d{4})/);
+          if (yMatch) return yMatch[1];
+        }
+        return '';
+      }
+
+      function formatCopyPayload(answer, sources) {
+        var base = String(answer || '').trim();
+        if (!Array.isArray(sources) || sources.length === 0) {
+          return base;
+        }
+        var lines = sources.map(function (src) {
+          var badge = formatSourceBadge(src);
+          var prefix = badge ? '[' + badge + '] ' : '';
+          var title = String(src.title || '學會文章').trim();
+          var line = '• ' + prefix + title;
+          if (src.url) {
+            line += '\\n  ' + src.url;
+          }
+          return line;
+        });
+        return base + '\\n\\n參考文章出處（香港性文化學會）：\\n' + lines.join('\\n');
       }
 
       function appendUserMessage(text) {
@@ -2771,9 +3026,10 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         row.appendChild(bubble);
         messagesEl.appendChild(row);
         scrollToBottom();
+        return row;
       }
 
-      function appendLoadingBubble() {
+      function appendLoadingBubble(onCancel) {
         var variant = pickNextThinkingVariant();
         thinkSeq += 1;
         var thinkSvg = variant.tpl.replace(/think-tpl/g, 'think-' + thinkSeq);
@@ -2786,11 +3042,57 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           variant.cls +
           '" aria-hidden="true">' +
           thinkSvg +
-          '</span><span class="typing-status"><div class="dots"><span></span><span></span><span></span></div><span>正在檢索香港性文化學會資料庫…</span></span></div>';
+          '</span><span class="typing-status"><div class="dots"><span></span><span></span><span></span></div><span class="typing-stage-text">正在檢索香港性文化學會資料庫…</span><button type="button" class="cancel-query-btn" aria-label="取消查詢">取消</button></span></div>';
         row.appendChild(bubble);
         messagesEl.appendChild(row);
         scrollToBottom();
-        return row;
+
+        var stageEl = bubble.querySelector('.typing-stage-text');
+        var cancelBtn = bubble.querySelector('.cancel-query-btn');
+        var stageTimers = [];
+        var cleaned = false;
+
+        function scheduleStage(delayMs, nextText) {
+          var t = setTimeout(function () {
+            if (cleaned || !stageEl) return;
+            stageEl.classList.add('is-fading');
+            var swapT = setTimeout(function () {
+              if (cleaned || !stageEl) return;
+              stageEl.textContent = nextText;
+              stageEl.classList.remove('is-fading');
+            }, 180);
+            stageTimers.push(swapT);
+          }, delayMs);
+          stageTimers.push(t);
+        }
+
+        scheduleStage(3500, '已找到相關文章，AI 性博士正在整理重點…');
+        scheduleStage(7000, '內容較豐富，正在核對出處連結…');
+        scheduleStage(12000, '資料庫檢索稍花時間，請再稍候片刻…');
+
+        function handleCancelClick() {
+          if (typeof onCancel === 'function') {
+            onCancel();
+          }
+        }
+
+        if (cancelBtn) {
+          cancelBtn.addEventListener('click', handleCancelClick);
+        }
+
+        function cleanup() {
+          if (cleaned) return;
+          cleaned = true;
+          stageTimers.forEach(function (id) {
+            clearTimeout(id);
+          });
+          stageTimers = [];
+          if (cancelBtn) {
+            cancelBtn.removeEventListener('click', handleCancelClick);
+          }
+        }
+
+        return { row: row, cleanup: cleanup };
       }
 
       function buildHandoffCard(handoff) {
@@ -2863,6 +3165,37 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           errWrap.appendChild(icon);
           errWrap.appendChild(msg);
           bubble.appendChild(errWrap);
+
+          if (options && options.retryText) {
+            const errActions = document.createElement('div');
+            errActions.className = 'error-actions';
+            const retryText = String(options.retryText);
+
+            if (options.allowRetry !== false) {
+              const retryBtn = document.createElement('button');
+              retryBtn.type = 'button';
+              retryBtn.className = 'retry-btn';
+              retryBtn.textContent = '🔄 重新發送';
+              retryBtn.addEventListener('click', function () {
+                if (isLoading) return;
+                if (row.parentNode) row.parentNode.removeChild(row);
+                sendQuestion(retryText, { skipUserBubble: true });
+              });
+              errActions.appendChild(retryBtn);
+            }
+
+            const restoreBtn = document.createElement('button');
+            restoreBtn.type = 'button';
+            restoreBtn.className = 'retry-btn is-secondary';
+            restoreBtn.textContent = '放回輸入框';
+            restoreBtn.addEventListener('click', function () {
+              inputEl.value = retryText;
+              autoResize();
+              inputEl.focus();
+            });
+            errActions.appendChild(restoreBtn);
+            bubble.appendChild(errActions);
+          }
         } else {
           contentEl = document.createElement('div');
           contentEl.className = 'md-content';
@@ -2888,20 +3221,30 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           list.className = 'sources-list';
 
           sources.forEach(function (src) {
+            var badgeText = formatSourceBadge(src);
+            var cardEl;
             if (src.url) {
-              const a = document.createElement('a');
-              a.className = 'source-card';
-              a.href = src.url;
-              a.target = '_blank';
-              a.rel = 'noopener noreferrer';
-              a.textContent = src.title + ' ↗';
-              list.appendChild(a);
+              cardEl = document.createElement('a');
+              cardEl.className = 'source-card';
+              cardEl.href = src.url;
+              cardEl.target = '_blank';
+              cardEl.rel = 'noopener noreferrer';
             } else {
-              const span = document.createElement('span');
-              span.className = 'source-card no-link';
-              span.textContent = '📄 ' + src.title;
-              list.appendChild(span);
+              cardEl = document.createElement('span');
+              cardEl.className = 'source-card no-link';
             }
+            if (badgeText) {
+              var badgeEl = document.createElement('span');
+              badgeEl.className = 'source-badge';
+              badgeEl.textContent = badgeText;
+              cardEl.appendChild(badgeEl);
+            } else if (!src.url) {
+              cardEl.appendChild(document.createTextNode('📄 '));
+            }
+            var labelText = document.createElement('span');
+            labelText.textContent = src.title + (src.url ? ' ↗' : '');
+            cardEl.appendChild(labelText);
+            list.appendChild(cardEl);
           });
 
           srcBox.appendChild(list);
@@ -2921,13 +3264,16 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           const actions = document.createElement('div');
           actions.className = 'msg-actions';
 
+          const hasSources = Array.isArray(sources) && sources.length > 0;
           const copyBtn = document.createElement('button');
           copyBtn.type = 'button';
           copyBtn.className = 'copy-btn';
           copyBtn.textContent = '複製回覆';
+          copyBtn.setAttribute('title', hasSources ? '複製回覆內容及參考原文連結' : '複製回覆內容');
           copyBtn.addEventListener('click', function () {
-            copyText(answer).then(function () {
-              copyBtn.textContent = '✓ 已複製';
+            var payloadText = formatCopyPayload(answer, sources);
+            copyText(payloadText).then(function () {
+              copyBtn.textContent = hasSources ? '✓ 已複製（含出處）' : '✓ 已複製';
               copyBtn.classList.add('copied');
               setTimeout(function () {
                 copyBtn.textContent = '複製回覆';
@@ -2964,7 +3310,44 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         }
       }
 
-      async function sendQuestion(rawText) {
+      function restoreChatState() {
+        try {
+          var raw = sessionStorage.getItem(CHAT_STATE_KEY);
+          if (!raw) return false;
+          var saved = JSON.parse(raw);
+          if (
+            !saved ||
+            saved.sessionId !== sessionId ||
+            !Array.isArray(saved.transcript) ||
+            saved.transcript.length === 0
+          ) {
+            return false;
+          }
+          history = Array.isArray(saved.history) ? saved.history.slice(-12) : [];
+          personalTurnCount = Math.max(0, Number(saved.personalTurnCount) || 0);
+          transcript = saved.transcript.slice(-30);
+
+          finishIntroImmediately();
+          welcomeCard.style.display = 'none';
+          transcript.forEach(function (item) {
+            if (!item || typeof item !== 'object') return;
+            if (item.role === 'user' && typeof item.text === 'string') {
+              appendUserMessage(item.text);
+            } else if (item.role === 'ai' && typeof item.answer === 'string') {
+              appendAiMessage(item.answer, item.sources || [], false, item.handoff || null, {
+                animate: false,
+                stickToBottom: false,
+              });
+            }
+          });
+          scrollToBottom();
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      async function sendQuestion(rawText, options) {
         const text = String(rawText || '').trim();
         if (!text || isLoading) return;
         if (text.length > maxQuestionChars) {
@@ -2983,12 +3366,24 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         sendBtn.disabled = true;
         inputEl.value = '';
         autoResize();
+        if (isMobileOrTouchDevice() && document.activeElement === inputEl) {
+          inputEl.blur();
+        }
 
-        appendUserMessage(text);
-        const loadingRow = appendLoadingBubble();
+        const skipUserBubble = Boolean(options && options.skipUserBubble);
+        const userRow = skipUserBubble ? null : appendUserMessage(text);
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        activeAbortController = controller;
+
+        const loadingCtrl = appendLoadingBubble(function () {
+          if (controller) {
+            controller.abort();
+          }
+        });
+        activeLoadingCleanup = loadingCtrl.cleanup;
 
         try {
-          const res = await fetch('/api/chat', {
+          const fetchOpts = {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2997,18 +3392,32 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
               sessionId: sessionId,
               clientPersonalCount: personalTurnCount,
             }),
-          });
+          };
+          if (controller) {
+            fetchOpts.signal = controller.signal;
+          }
+          const res = await fetch('/api/chat', fetchOpts);
 
           const data = await res.json().catch(function () { return {}; });
           var keepBottom = isNearBottom(80);
-          loadingRow.remove();
+          loadingCtrl.cleanup();
+          loadingCtrl.row.remove();
 
           if (data && data.quota) {
             applyQuotaState(data.quota);
           }
 
           if (!res.ok) {
-            appendAiMessage(data.error || '系統暫時未能回應，請稍後再試。', [], true, null, { animate: false, stickToBottom: keepBottom });
+            var isDailyQuotaExhausted =
+              res.status === 429 && data && data.quota && data.quota.remaining === 0;
+            var allowRetry =
+              !isDailyQuotaExhausted && res.status !== 400 && res.status !== 413;
+            appendAiMessage(data.error || '系統暫時未能回應，請稍後再試。', [], true, null, {
+              animate: false,
+              stickToBottom: keepBottom,
+              retryText: text,
+              allowRetry: allowRetry,
+            });
           } else {
             if (typeof data.personalTurnCount === 'number') {
               personalTurnCount = data.personalTurnCount;
@@ -3019,20 +3428,60 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
                 sessionStorage.setItem('hkscs-session-id', sessionId);
               } catch (e) {}
             }
-            appendAiMessage(data.answer, data.sources || [], false, data.handoff || null, { animate: true, stickToBottom: keepBottom });
+            appendAiMessage(data.answer, data.sources || [], false, data.handoff || null, {
+              animate: true,
+              stickToBottom: keepBottom,
+            });
             history.push({ role: 'user', text: text });
             history.push({ role: 'model', text: data.answer });
             if (history.length > 12) {
               history = history.slice(-12);
             }
+            transcript.push({ role: 'user', text: text });
+            transcript.push({
+              role: 'ai',
+              answer: data.answer,
+              sources: data.sources || [],
+              handoff: data.handoff || null,
+            });
+            if (transcript.length > 30) {
+              transcript = transcript.slice(-30);
+            }
+            saveChatState();
           }
         } catch (err) {
-          loadingRow.remove();
-          appendAiMessage('網絡連線失敗，請檢查網絡後再試。', [], true, null);
+          loadingCtrl.cleanup();
+          loadingCtrl.row.remove();
+          if (err && err.name === 'AbortError') {
+            if (userRow && userRow.parentNode) {
+              userRow.parentNode.removeChild(userRow);
+            }
+            if (messagesEl.children.length === 0) {
+              welcomeCard.style.display = '';
+            }
+            if (!inputEl.value.trim()) {
+              inputEl.value = text;
+              autoResize();
+            }
+          } else {
+            appendAiMessage('網絡連線失敗，請檢查網絡後再試。', [], true, null, {
+              animate: false,
+              retryText: text,
+              allowRetry: true,
+            });
+          }
         } finally {
+          if (activeAbortController === controller) {
+            activeAbortController = null;
+          }
+          if (activeLoadingCleanup === loadingCtrl.cleanup) {
+            activeLoadingCleanup = null;
+          }
           isLoading = false;
           sendBtn.disabled = false;
-          inputEl.focus();
+          if (!isMobileOrTouchDevice()) {
+            inputEl.focus();
+          }
         }
       }
 
@@ -3060,21 +3509,65 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         }
       });
 
-      resetBtn.addEventListener('click', function () {
-        if (isLoading) return;
+      const resetModal = document.getElementById('resetModal');
+      const resetCancelBtn = document.getElementById('resetCancelBtn');
+      const resetConfirmBtn = document.getElementById('resetConfirmBtn');
+
+      function closeResetModal() {
+        if (resetModal) resetModal.classList.add('hidden');
+      }
+
+      function performReset() {
+        closeResetModal();
         if (activeStreamCleanup) {
           activeStreamCleanup(true);
         }
         history = [];
+        transcript = [];
         personalTurnCount = 0;
         sessionId = resetSessionId();
+        clearChatState();
         messagesEl.innerHTML = '';
         welcomeCard.style.display = '';
         inputEl.value = '';
         autoResize();
         startIntroTypewriter();
-        inputEl.focus();
+        chatScroll.scrollTop = 0;
+        if (!isMobileOrTouchDevice()) {
+          inputEl.focus();
+        }
+      }
+
+      resetBtn.addEventListener('click', function () {
+        if (isLoading) return;
+        if (history.length >= 4 && resetModal) {
+          resetModal.classList.remove('hidden');
+          if (resetCancelBtn) resetCancelBtn.focus();
+          return;
+        }
+        performReset();
       });
+
+      if (resetCancelBtn) {
+        resetCancelBtn.addEventListener('click', closeResetModal);
+      }
+      if (resetConfirmBtn) {
+        resetConfirmBtn.addEventListener('click', performReset);
+      }
+      if (resetModal) {
+        resetModal.addEventListener('click', function (e) {
+          if (e.target === resetModal) closeResetModal();
+        });
+      }
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && resetModal && !resetModal.classList.contains('hidden')) {
+          closeResetModal();
+        }
+      });
+
+      if (!restoreChatState()) {
+        startIntroTypewriter();
+      }
     })();
   </script>
 </body>

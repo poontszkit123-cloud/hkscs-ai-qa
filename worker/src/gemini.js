@@ -25,7 +25,7 @@ function dedupeUrlKey(rawUrl) {
 /**
  * 從單一 retrievedContext 區塊還原文章標題、原文連結與類型
  */
-function parseRetrievedContext(ctx) {
+export function parseRetrievedContext(ctx) {
   const displayName = String(ctx?.title || '').trim();
   const text = String(ctx?.text || '');
   const uri = normalizeUrl(ctx?.uri);
@@ -33,6 +33,7 @@ function parseRetrievedContext(ctx) {
   let title = '';
   let url = '';
   let docType = 'article';
+  let date = '';
 
   // 1. 優先從 displayName 解析乾淨標題與備援網址（格式：post-<ID> | <標題> | <URL>）
   if (displayName) {
@@ -72,7 +73,13 @@ function parseRetrievedContext(ctx) {
     url = normalizeUrl(urlFromText[1]);
   }
 
-  // 3. 若 displayName 未提供標題，才從內文 Markdown 標頭擷取（注意 File Search 可能將換行壓平成空白）
+  // 3. 嘗試從內文標頭或 WordPress 網址路徑擷取發佈日期（YYYY-MM-DD 或 YYYY-MM）
+  const dateFromText = text.match(/發佈日期[：:]\s*(\d{4}-\d{2}(?:-\d{2})?)/);
+  if (dateFromText?.[1]) {
+    date = dateFromText[1];
+  }
+
+  // 4. 若 displayName 未提供標題，才從內文 Markdown 標頭擷取（注意 File Search 可能將換行壓平成空白）
   if (!title) {
     const headingFromText = text.match(/^#\s+(.+?)(?=\s+-\s*類型[：:]|\r?\n|$)/);
     if (headingFromText?.[1]) {
@@ -82,6 +89,13 @@ function parseRetrievedContext(ctx) {
 
   if (!url && uri) {
     url = uri;
+  }
+
+  if (!date && url) {
+    const urlDateMatch = url.match(/\/((?:19|20)\d{2})\/(\d{2})(?:\/(\d{2}))?\//);
+    if (urlDateMatch) {
+      date = `${urlDateMatch[1]}-${urlDateMatch[2]}${urlDateMatch[3] ? `-${urlDateMatch[3]}` : ''}`;
+    }
   }
 
   if (!title && url) {
@@ -94,13 +108,14 @@ function parseRetrievedContext(ctx) {
     title,
     url: url || null,
     type: docType,
+    date: date || null,
   };
 }
 
 /**
- * 解析 Gemini 回應中的 groundingChunks，去重後回傳參考出處清單
+ * 解析 Gemini 回應中的 groundingChunks，去重並合併缺漏欄位後回傳參考出處清單
  */
-function extractSources(candidate) {
+export function extractSources(candidate) {
   const chunks = candidate?.groundingMetadata?.groundingChunks;
   if (!Array.isArray(chunks) || chunks.length === 0) {
     return [];
@@ -121,8 +136,17 @@ function extractSources(candidate) {
 
     if (!seen.has(dedupeKey)) {
       seen.set(dedupeKey, parsed);
-    } else if (parsed.url && !seen.get(dedupeKey).url) {
-      seen.set(dedupeKey, parsed);
+    } else {
+      const existing = seen.get(dedupeKey);
+      if (parsed.url && !existing.url) {
+        existing.url = parsed.url;
+      }
+      if (parsed.date && !existing.date) {
+        existing.date = parsed.date;
+      }
+      if (existing.type === 'article' && parsed.type && parsed.type !== 'article') {
+        existing.type = parsed.type;
+      }
     }
   }
 
