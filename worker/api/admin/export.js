@@ -53,6 +53,12 @@ function formatGuardrailFlag(flag) {
   return '正常';
 }
 
+function formatFeedback(fb) {
+  if (fb === 'up') return '有幫助';
+  if (fb === 'down') return '待改善';
+  return '';
+}
+
 /**
  * 防範 Excel 公式注入（CSV / Formula Injection）：
  * 凡以 = + - @ \t \r 開頭的字串皆加上前導單引號強制視為純文字
@@ -116,6 +122,7 @@ export default async function handler(req, res) {
       { header: '屬個人問題', key: 'is_personal', width: 12 },
       { header: '觸發轉介同工', key: 'handoff_triggered', width: 14 },
       { header: '防護標記', key: 'guardrail_flag', width: 16 },
+      { header: '用戶回饋', key: 'feedback', width: 12 },
       { header: '用戶身份', key: 'user_tier', width: 12 },
       { header: '輸入 Tokens', key: 'input_tokens', width: 13 },
       { header: '輸出 Tokens', key: 'output_tokens', width: 13 },
@@ -146,6 +153,7 @@ export default async function handler(req, res) {
         is_personal: r.is_personal ? '是' : '否',
         handoff_triggered: r.handoff_triggered ? '是' : '否',
         guardrail_flag: formatGuardrailFlag(r.guardrail_flag),
+        feedback: formatFeedback(r.feedback),
         user_tier: r.user_tier === 'staff' ? '同工' : '公眾',
         input_tokens: Math.max(0, Number(r.input_tokens) || 0),
         output_tokens: Math.max(0, Number(r.output_tokens) || 0),
@@ -155,7 +163,7 @@ export default async function handler(req, res) {
         cell.font = { name: 'Microsoft JhengHei', size: 10.5 };
         cell.alignment = {
           vertical: 'top',
-          horizontal: [3, 4, 8, 9, 10, 11, 12, 13].includes(colNumber) ? 'center' : 'left',
+          horizontal: [3, 4, 8, 9, 10, 11, 12, 13, 14].includes(colNumber) ? 'center' : 'left',
           wrapText: true,
         };
       });
@@ -163,7 +171,7 @@ export default async function handler(req, res) {
 
     sheet.autoFilter = {
       from: 'A1',
-      to: 'N1',
+      to: 'O1',
     };
 
     const buffer = await workbook.xlsx.writeBuffer();

@@ -93,6 +93,12 @@ export function renderAdminPage() {
       --badge-inject-bg:     #FFF0F0;
       --badge-inject-fg:     #9E1C1C;
       --badge-inject-bd:     #DC6B6B;
+      --badge-fb-up-bg:      #EEF8F2;
+      --badge-fb-up-fg:      #145334;
+      --badge-fb-up-bd:      #4EA374;
+      --badge-fb-down-bg:    #FDF1F0;
+      --badge-fb-down-fg:    #8F1717;
+      --badge-fb-down-bd:    #DC6B6B;
       --shadow:              0 2px 12px rgba(42, 33, 27, 0.06);
       --shadow-lg:           0 12px 36px rgba(42, 33, 27, 0.18);
       --radius:              14px;
@@ -130,6 +136,12 @@ export function renderAdminPage() {
       --badge-inject-bg:     rgba(220, 60, 60, 0.2);
       --badge-inject-fg:     #FFB4B4;
       --badge-inject-bd:     rgba(255, 130, 130, 0.6);
+      --badge-fb-up-bg:      #0E261A;
+      --badge-fb-up-fg:      #86E0B0;
+      --badge-fb-up-bd:      rgba(134, 224, 176, 0.55);
+      --badge-fb-down-bg:    #2E1110;
+      --badge-fb-down-fg:    #FCA5A5;
+      --badge-fb-down-bd:    rgba(252, 165, 165, 0.55);
       --shadow:              0 4px 20px rgba(0, 0, 0, 0.35);
       --shadow-lg:           0 16px 48px rgba(0, 0, 0, 0.55);
     }
@@ -587,6 +599,18 @@ export function renderAdminPage() {
       border-color: var(--border-subtle);
     }
 
+    .badge-fb-up {
+      background: var(--badge-fb-up-bg);
+      color: var(--badge-fb-up-fg);
+      border-color: var(--badge-fb-up-bd);
+    }
+
+    .badge-fb-down {
+      background: var(--badge-fb-down-bg);
+      color: var(--badge-fb-down-fg);
+      border-color: var(--badge-fb-down-bd);
+    }
+
     .mobile-list {
       display: none;
       flex-direction: column;
@@ -864,6 +888,8 @@ export function renderAdminPage() {
           <button type="button" class="tab-btn" data-filter="guardrail">僅看離題／疑似誘導攔截</button>
           <button type="button" class="tab-btn" data-filter="public">僅看公眾</button>
           <button type="button" class="tab-btn" data-filter="staff">僅看同工</button>
+          <button type="button" class="tab-btn" data-filter="feedback_down">👎 僅看待改善</button>
+          <button type="button" class="tab-btn" data-filter="feedback_up">👍 僅看有幫助</button>
         </div>
       </section>
 
@@ -1059,6 +1085,11 @@ export function renderAdminPage() {
         }
         if (row.handoff_triggered) {
           parts.push('<span class="badge badge-handoff">⚠ 已轉介同工</span>');
+        }
+        if (row.feedback === 'up') {
+          parts.push('<span class="badge badge-fb-up">👍 有幫助</span>');
+        } else if (row.feedback === 'down') {
+          parts.push('<span class="badge badge-fb-down">👎 待改善</span>');
         }
         return '<div class="badges">' + parts.join('') + '</div>';
       }

@@ -25,7 +25,12 @@ import {
   isValidUuidV4,
   logQaRecord,
 } from '../src/supabase.js';
-import { getOrIssueVisitorId, getStaffSession, TIER_CONFIG } from '../src/tier-auth.js';
+import {
+  createFeedbackToken,
+  getOrIssueVisitorId,
+  getStaffSession,
+  TIER_CONFIG,
+} from '../src/tier-auth.js';
 
 /**
  * 對話歷史壓縮（省 Token 且保留上下文連貫性）：
@@ -208,6 +213,7 @@ export default async function handler(req, res) {
         supabaseUrl,
         serviceRoleKey: supabaseServiceRoleKey,
         record: {
+          id: logId,
           session_id: sessionId,
           turn_number: turnNumber,
           personal_turn_count: prevPersonal,
@@ -233,6 +239,8 @@ export default async function handler(req, res) {
       finishReason: 'GUARDRAIL_BLOCKED',
       blocked: true,
       guardrailFlag: 'injection_attempt',
+      followUps: [],
+      feedbackToken: null,
       userTier,
       usage: { inputTokens: 0, outputTokens: 0 },
       sessionId,
@@ -264,6 +272,7 @@ export default async function handler(req, res) {
         supabaseUrl,
         serviceRoleKey: supabaseServiceRoleKey,
         record: {
+          id: logId,
           session_id: sessionId,
           turn_number: turnNumber,
           personal_turn_count: prevPersonal,
@@ -289,6 +298,8 @@ export default async function handler(req, res) {
       finishReason: 'GUARDRAIL_OFF_TOPIC',
       blocked: false,
       guardrailFlag: 'off_topic',
+      followUps: [],
+      feedbackToken: null,
       userTier,
       usage: { inputTokens: 0, outputTokens: 0 },
       sessionId,
@@ -363,6 +374,8 @@ export default async function handler(req, res) {
         finishReason: 'CRISIS_PRIORITY',
         blocked: false,
         guardrailFlag: 'normal',
+        followUps: [],
+        feedbackToken: null,
         userTier,
         sessionId,
         turnNumber,
@@ -440,6 +453,17 @@ export default async function handler(req, res) {
       userTier,
     });
     const handoffTriggered = Boolean(handoff);
+    const logId = crypto.randomUUID();
+    const followUps =
+      isCrisis || guardrailFlag !== 'normal' || result.blocked
+        ? []
+        : Array.isArray(result.meta?.follow_ups)
+          ? result.meta.follow_ups
+          : [];
+    const feedbackToken =
+      !result.blocked && guardrailFlag === 'normal'
+        ? createFeedbackToken({ logId, sessionId })
+        : null;
 
     // 原子遞增每日使用次數並回傳最新剩餘額度
     const incPromises = [
@@ -472,6 +496,7 @@ export default async function handler(req, res) {
         supabaseUrl,
         serviceRoleKey: supabaseServiceRoleKey,
         record: {
+          id: logId,
           session_id: sessionId,
           turn_number: turnNumber,
           personal_turn_count: personalTurnCount,
@@ -497,6 +522,8 @@ export default async function handler(req, res) {
       finishReason: result.finishReason,
       blocked: result.blocked,
       guardrailFlag,
+      followUps,
+      feedbackToken,
       userTier,
       topKUsed: result.topKUsed,
       metadataFilterUsed: result.metadataFilterUsed,

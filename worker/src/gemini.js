@@ -201,7 +201,32 @@ const DEFAULT_META = {
   needs_staff: false,
   is_crisis: false,
   guardrail: 'normal',
+  follow_ups: [],
 };
+
+/**
+ * 清理模型回傳的延伸追問建議（最多 2 條、去重、移除清單前綴與不合理長度）
+ */
+export function sanitizeFollowUps(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const cleaned = item
+      .trim()
+      .replace(/^(?:\d+[.)、]|[-*•])\s*/, '')
+      .replace(/^["'「『]|["'」』]$/g, '')
+      .trim();
+    if (cleaned.length < 4 || cleaned.length > 40) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+    if (result.length >= 2) break;
+  }
+  return result;
+}
 
 /**
  * 將用戶輸入隔離於 <user_query>...</user_query> 標籤內，防止標籤跳脫
@@ -218,18 +243,21 @@ export function wrapUserQuery(rawText) {
  */
 export function parseAndStripMeta(rawText) {
   const text = String(rawText || '');
-  let meta = { ...DEFAULT_META };
+  let meta = { ...DEFAULT_META, follow_ups: [] };
 
   const metaRegex = /<!--\s*HKSCS_META\s*:\s*(\{[\s\S]*?\})\s*-->/gi;
   let match;
   while ((match = metaRegex.exec(text)) !== null) {
     try {
       const parsed = JSON.parse(match[1]);
+      const isCrisis = Boolean(parsed?.is_crisis);
+      const guardrail = normalizeGuardrailFlag(parsed?.guardrail);
       meta = {
         is_personal: Boolean(parsed?.is_personal),
         needs_staff: Boolean(parsed?.needs_staff),
-        is_crisis: Boolean(parsed?.is_crisis),
-        guardrail: normalizeGuardrailFlag(parsed?.guardrail),
+        is_crisis: isCrisis,
+        guardrail,
+        follow_ups: isCrisis || guardrail !== 'normal' ? [] : sanitizeFollowUps(parsed?.follow_ups),
       };
     } catch {
       // 忽略格式異常的 JSON，維持預設值

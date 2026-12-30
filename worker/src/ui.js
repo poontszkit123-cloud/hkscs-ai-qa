@@ -9,11 +9,25 @@ import {
   renderApplePhdSvg,
 } from './logo.js';
 
-const STARTER_QUESTIONS = [
-  '學會最新「AI 情人」中學生調查有什麼重點？',
-  '色情成癮可以怎樣自我檢測和戒斷？',
-  '怎樣邀請學會到學校或教會主領講座？',
-  '如何奉獻支持香港性文化學會？',
+const STARTER_SETS = [
+  [
+    '學會最新「AI 情人」中學生調查有什麼重點？',
+    '色情成癮可以怎樣自我檢測和戒斷？',
+    '怎樣邀請學會到學校或教會主領講座？',
+    '如何奉獻支持香港性文化學會？',
+  ],
+  [
+    '子女沉迷手機或接觸不良資訊，家長可以怎樣傾談？',
+    '父母怎樣按年齡和孩子展開自然健康的性教育？',
+    '青少年拍拖或面對同輩性壓力時，有什麼原則可參考？',
+    '學會對中學生使用社交媒體與色情內容有什麼研究？',
+  ],
+  [
+    '婚前性行為對伴侶關係和婚姻長遠有什麼影響？',
+    '夫妻在親密關係或育兒階段出現磨擦可以怎樣處理？',
+    '香港性文化學會的成立宗旨與核心立場是什麼？',
+    '學會有哪些性教育書籍、教案或網上資源可供老師和教會使用？',
+  ],
 ];
 
 const compactSvg = (svg) =>
@@ -24,7 +38,7 @@ const compactSvg = (svg) =>
     .trim();
 
 export function renderStandalonePage({ isEmbed = false } = {}) {
-  const starterJson = JSON.stringify(STARTER_QUESTIONS);
+  const starterSetsJson = JSON.stringify(STARTER_SETS);
   const headerLogo = renderApplePhdSvg({ size: 44, idSuffix: 'hdr', className: 'logo-svg' });
   const heroLogo = renderApplePhdSvg({ size: 136, idSuffix: 'hero', className: 'mascot-svg is-idle', animated: true });
   const thinkingBookLogoJson = JSON.stringify(
@@ -334,6 +348,9 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
     /* 統一鍵盤無障礙焦點環（禁止移除 outline） */
     .btn-ghost:focus-visible,
     .starter-btn:focus-visible,
+    .starter-shuffle-btn:focus-visible,
+    .followup-chip:focus-visible,
+    .feedback-btn:focus-visible,
     .source-card:focus-visible,
     .copy-btn:focus-visible,
     .retry-btn:focus-visible,
@@ -1197,12 +1214,48 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       }
     }
 
+    .starter-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
     .starter-label {
       font-size: 12px;
       font-weight: 600;
       color: var(--text-muted);
-      margin-bottom: 10px;
+      margin-bottom: 0;
       letter-spacing: 0.04em;
+    }
+
+    .starter-shuffle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1.3;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .starter-shuffle-btn:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--link-color);
+    }
+
+    .starter-shuffle-btn:active {
+      transform: scale(0.97);
     }
 
     .starter-grid {
@@ -1539,13 +1592,111 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       color: var(--text-muted);
     }
 
+    .followups-box {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border-subtle);
+    }
+
+    .followups-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 7px;
+    }
+
+    .followups-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .followup-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--link-color);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      line-height: 1.35;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 0.15s ease, transform 0.12s ease;
+    }
+
+    .followup-chip:hover {
+      background: var(--accent-soft-hover);
+      transform: translateY(-1px);
+    }
+
+    .followup-chip:active {
+      transform: scale(0.98);
+    }
+
     .msg-actions {
       display: flex;
-      justify-content: flex-end;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
       margin-top: 10px;
     }
 
+    .feedback-group {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .feedback-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 1.3;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .feedback-btn:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--text-primary);
+    }
+
+    .feedback-btn.is-active-up {
+      background: var(--status-success-bg);
+      border-color: var(--status-success-border);
+      color: var(--status-success-text);
+      font-weight: 600;
+    }
+
+    .feedback-btn.is-active-down {
+      background: var(--status-error-bg);
+      border-color: var(--status-error-border);
+      color: var(--status-error-text);
+      font-weight: 600;
+    }
+
+    .feedback-thanks {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
     .copy-btn {
+      margin-left: auto;
       display: inline-flex;
       align-items: center;
       gap: 4px;
@@ -2065,8 +2216,11 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         line-height: 1.46;
         min-height: 4.38em;
       }
-      .welcome.has-holiday .starter-label {
+      .welcome.has-holiday .starter-header {
         margin-bottom: 6px;
+      }
+      .welcome.has-holiday .starter-label {
+        margin-bottom: 0;
       }
       .welcome.has-holiday .starter-grid {
         gap: 6px;
@@ -2081,8 +2235,11 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         line-height: 1.55;
         min-height: 4.65em;
       }
-      .starter-label {
+      .starter-header {
         margin-bottom: 8px;
+      }
+      .starter-label {
+        margin-bottom: 0;
       }
       .starter-grid {
         gap: 8px;
@@ -2143,7 +2300,10 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
             <p id="welcomeIntro" class="speech-body">你可以用自然語言向我查詢香港性文化學會的公開文章、專題研究調查、性教育資源、立場聲明及講座邀約資訊。每則回覆均會附上學會原文出處以便進一步閱讀。</p>
           </div>
         </div>
-        <div class="starter-label">試試點選以下常見問題：</div>
+        <div class="starter-header">
+          <div class="starter-label">試試點選以下常見問題：</div>
+          <button id="shuffleStartersBtn" type="button" class="starter-shuffle-btn" aria-label="換一批常見問題">🔄 換一批</button>
+        </div>
         <div id="starterGrid" class="starter-grid"></div>
       </section>
 
@@ -2198,7 +2358,8 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
 
   <script>
     (function () {
-      const STARTERS = ${starterJson};
+      const STARTER_SETS = ${starterSetsJson};
+      let starterSetIdx = 0;
       const THINKING_VARIANTS = [
         { key: 'book', cls: 'is-book', tpl: ${thinkingBookLogoJson} },
         { key: 'shelf', cls: 'is-shelf', tpl: ${thinkingShelfLogoJson} },
@@ -2236,6 +2397,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
       const welcomeHeading = document.getElementById('welcomeHeading');
       const welcomeIntro = document.getElementById('welcomeIntro');
       const starterGrid = document.getElementById('starterGrid');
+      const shuffleStartersBtn = document.getElementById('shuffleStartersBtn');
       const messagesEl = document.getElementById('messages');
       const chatForm = document.getElementById('chatForm');
       const inputEl = document.getElementById('questionInput');
@@ -3259,10 +3421,120 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
           }
         }
 
+        if (!isError && options && Array.isArray(options.followUps) && options.followUps.length > 0) {
+          hasExtras = true;
+          const fuBox = document.createElement('div');
+          fuBox.className = 'followups-box';
+
+          const fuTitle = document.createElement('div');
+          fuTitle.className = 'followups-title';
+          fuTitle.textContent = '你可以繼續追問：';
+          fuBox.appendChild(fuTitle);
+
+          const fuList = document.createElement('div');
+          fuList.className = 'followups-list';
+
+          options.followUps.slice(0, 2).forEach(function (q) {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'followup-chip';
+            chip.textContent = '↳ ' + q;
+            chip.addEventListener('click', function () {
+              sendQuestion(q);
+            });
+            fuList.appendChild(chip);
+          });
+
+          fuBox.appendChild(fuList);
+          extras.appendChild(fuBox);
+        }
+
         if (!isError && answer) {
           hasExtras = true;
           const actions = document.createElement('div');
           actions.className = 'msg-actions';
+
+          const fbToken = options && typeof options.feedbackToken === 'string' ? options.feedbackToken : '';
+          if (fbToken) {
+            const fbGroup = document.createElement('div');
+            fbGroup.className = 'feedback-group';
+            let currentFb =
+              options && (options.feedback === 'up' || options.feedback === 'down')
+                ? options.feedback
+                : null;
+            let fbBusy = false;
+
+            const upBtn = document.createElement('button');
+            upBtn.type = 'button';
+            upBtn.className = 'feedback-btn';
+            upBtn.textContent = '👍 有幫助';
+            upBtn.setAttribute('aria-label', '這則回覆有幫助');
+
+            const downBtn = document.createElement('button');
+            downBtn.type = 'button';
+            downBtn.className = 'feedback-btn';
+            downBtn.textContent = '👎 待改善';
+            downBtn.setAttribute('aria-label', '這則回覆未能解答或有待改善');
+
+            const thanksEl = document.createElement('span');
+            thanksEl.className = 'feedback-thanks';
+            thanksEl.setAttribute('aria-live', 'polite');
+
+            function syncFbUi(val, statusText) {
+              upBtn.classList.toggle('is-active-up', val === 'up');
+              downBtn.classList.toggle('is-active-down', val === 'down');
+              upBtn.setAttribute('aria-pressed', val === 'up' ? 'true' : 'false');
+              downBtn.setAttribute('aria-pressed', val === 'down' ? 'true' : 'false');
+              thanksEl.textContent = statusText !== undefined ? statusText : (val ? '多謝回饋！' : '');
+            }
+
+            syncFbUi(currentFb);
+
+            function submitFeedback(clickedVal) {
+              if (fbBusy) return;
+              const prevVal = currentFb;
+              const nextVal = prevVal === clickedVal ? null : clickedVal;
+              currentFb = nextVal;
+              fbBusy = true;
+              syncFbUi(nextVal);
+              if (options && options.transcriptEntry) {
+                options.transcriptEntry.feedback = nextVal;
+                saveChatState();
+              }
+
+              fetch('/api/feedback', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: fbToken, feedback: nextVal }),
+              })
+                .then(function (res) {
+                  if (!res.ok) throw new Error('HTTP ' + res.status);
+                })
+                .catch(function () {
+                  currentFb = prevVal;
+                  if (options && options.transcriptEntry) {
+                    options.transcriptEntry.feedback = prevVal;
+                    saveChatState();
+                  }
+                  syncFbUi(prevVal, '回饋暫未儲存');
+                })
+                .finally(function () {
+                  fbBusy = false;
+                });
+            }
+
+            upBtn.addEventListener('click', function () {
+              submitFeedback('up');
+            });
+            downBtn.addEventListener('click', function () {
+              submitFeedback('down');
+            });
+
+            fbGroup.appendChild(upBtn);
+            fbGroup.appendChild(downBtn);
+            fbGroup.appendChild(thanksEl);
+            actions.appendChild(fbGroup);
+          }
 
           const hasSources = Array.isArray(sources) && sources.length > 0;
           const copyBtn = document.createElement('button');
@@ -3310,6 +3582,20 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         }
       }
 
+      function clearOldFollowUps() {
+        var oldBoxes = messagesEl.querySelectorAll('.followups-box');
+        for (var i = 0; i < oldBoxes.length; i += 1) {
+          if (oldBoxes[i].parentNode) {
+            oldBoxes[i].parentNode.removeChild(oldBoxes[i]);
+          }
+        }
+        transcript.forEach(function (item) {
+          if (item && item.role === 'ai' && Array.isArray(item.followUps) && item.followUps.length > 0) {
+            item.followUps = [];
+          }
+        });
+      }
+
       function restoreChatState() {
         try {
           var raw = sessionStorage.getItem(CHAT_STATE_KEY);
@@ -3329,14 +3615,19 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
 
           finishIntroImmediately();
           welcomeCard.style.display = 'none';
-          transcript.forEach(function (item) {
+          transcript.forEach(function (item, idx) {
             if (!item || typeof item !== 'object') return;
             if (item.role === 'user' && typeof item.text === 'string') {
               appendUserMessage(item.text);
             } else if (item.role === 'ai' && typeof item.answer === 'string') {
+              const isLast = idx === transcript.length - 1;
               appendAiMessage(item.answer, item.sources || [], false, item.handoff || null, {
                 animate: false,
                 stickToBottom: false,
+                followUps: isLast && Array.isArray(item.followUps) ? item.followUps : [],
+                feedbackToken: typeof item.feedbackToken === 'string' ? item.feedbackToken : '',
+                feedback: item.feedback === 'up' || item.feedback === 'down' ? item.feedback : null,
+                transcriptEntry: item,
               });
             }
           });
@@ -3361,6 +3652,7 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         if (activeStreamCleanup) {
           activeStreamCleanup(true);
         }
+        clearOldFollowUps();
         welcomeCard.style.display = 'none';
         isLoading = true;
         sendBtn.disabled = true;
@@ -3428,26 +3720,37 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
                 sessionStorage.setItem('hkscs-session-id', sessionId);
               } catch (e) {}
             }
-            appendAiMessage(data.answer, data.sources || [], false, data.handoff || null, {
-              animate: true,
-              stickToBottom: keepBottom,
-            });
+            const followUpsList = Array.isArray(data.followUps) ? data.followUps.slice(0, 2) : [];
+            const feedbackTokenStr =
+              typeof data.feedbackToken === 'string' ? data.feedbackToken : '';
+            const aiEntry = {
+              role: 'ai',
+              answer: data.answer,
+              sources: data.sources || [],
+              handoff: data.handoff || null,
+              followUps: followUpsList,
+              feedbackToken: feedbackTokenStr,
+              feedback: null,
+            };
             history.push({ role: 'user', text: text });
             history.push({ role: 'model', text: data.answer });
             if (history.length > 12) {
               history = history.slice(-12);
             }
             transcript.push({ role: 'user', text: text });
-            transcript.push({
-              role: 'ai',
-              answer: data.answer,
-              sources: data.sources || [],
-              handoff: data.handoff || null,
-            });
+            transcript.push(aiEntry);
             if (transcript.length > 30) {
               transcript = transcript.slice(-30);
             }
             saveChatState();
+            appendAiMessage(data.answer, data.sources || [], false, data.handoff || null, {
+              animate: true,
+              stickToBottom: keepBottom,
+              followUps: followUpsList,
+              feedbackToken: feedbackTokenStr,
+              feedback: null,
+              transcriptEntry: aiEntry,
+            });
           }
         } catch (err) {
           loadingCtrl.cleanup();
@@ -3485,16 +3788,29 @@ export function renderStandalonePage({ isEmbed = false } = {}) {
         }
       }
 
-      STARTERS.forEach(function (q) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'starter-btn';
-        btn.textContent = q;
-        btn.addEventListener('click', function () {
-          sendQuestion(q);
+      function renderStarters() {
+        starterGrid.innerHTML = '';
+        const list = STARTER_SETS[starterSetIdx] || STARTER_SETS[0];
+        list.forEach(function (q) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'starter-btn';
+          btn.textContent = q;
+          btn.addEventListener('click', function () {
+            sendQuestion(q);
+          });
+          starterGrid.appendChild(btn);
         });
-        starterGrid.appendChild(btn);
-      });
+      }
+
+      renderStarters();
+
+      if (shuffleStartersBtn) {
+        shuffleStartersBtn.addEventListener('click', function () {
+          starterSetIdx = (starterSetIdx + 1) % STARTER_SETS.length;
+          renderStarters();
+        });
+      }
 
       chatForm.addEventListener('submit', function (e) {
         e.preventDefault();

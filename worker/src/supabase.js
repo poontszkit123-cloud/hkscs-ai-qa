@@ -215,6 +215,7 @@ export async function logQaRecord({ supabaseUrl, serviceRoleKey, record }) {
 
   try {
     const payload = {
+      ...(isValidUuidV4(record.id) ? { id: record.id.trim().toLowerCase() } : {}),
       session_id: String(record.session_id || ''),
       turn_number: Math.max(1, Number(record.turn_number) || 1),
       personal_turn_count: Math.max(0, Number(record.personal_turn_count) || 0),
@@ -248,6 +249,58 @@ export async function logQaRecord({ supabaseUrl, serviceRoleKey, record }) {
     console.warn('[supabase] logQaRecord failed:', err?.message || err);
     return false;
   }
+}
+
+/**
+ * 更新指定匿名問答紀錄的用戶回饋（'up' | 'down' | null）。
+ * 若剛觸發回覆時背景 INSERT 仍在寫入（返回空陣列），會短暫延遲 450ms 重試一次。
+ */
+export async function updateQaFeedback({
+  supabaseUrl,
+  serviceRoleKey,
+  logId,
+  sessionId,
+  feedback,
+}) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key) {
+    throw new Error('尚未設定 SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY。');
+  }
+  if (feedback !== null && feedback !== 'up' && feedback !== 'down') {
+    throw new Error('回饋格式不正確。');
+  }
+  if (!isValidUuidV4(logId) || !isValidSessionId(sessionId)) {
+    throw new Error('回饋目標識別碼無效。');
+  }
+
+  const url =
+    `${base}/rest/v1/qa_logs` +
+    `?id=eq.${encodeURIComponent(logId.trim().toLowerCase())}` +
+    `&session_id=eq.${encodeURIComponent(sessionId.trim())}`;
+
+  const runPatch = async () => {
+    const res = await fetch(url, {
+      method: 'PATCH',
+      headers: buildSupabaseHeaders(key, { Prefer: 'return=representation' }),
+      body: JSON.stringify({ feedback }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Supabase feedback HTTP ${res.status}: ${errText.slice(0, 200)}`);
+    }
+    const rows = await res.json();
+    return Array.isArray(rows) ? rows : [];
+  };
+
+  let rows = await runPatch();
+  if (rows.length === 0) {
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    rows = await runPatch();
+  }
+
+  return { updated: rows.length > 0, feedback };
 }
 
 function parseContentRangeCount(contentRange) {
@@ -296,6 +349,10 @@ export function buildQaLogFilterParams({ q = '', from = '', to = '', filter = 'a
     params.set('user_tier', 'eq.public');
   } else if (filter === 'staff') {
     params.set('user_tier', 'eq.staff');
+  } else if (filter === 'feedback_down') {
+    params.set('feedback', 'eq.down');
+  } else if (filter === 'feedback_up') {
+    params.set('feedback', 'eq.up');
   }
 
   return params;
@@ -383,7 +440,7 @@ export async function queryQaLogs({
   const params = buildQaLogFilterParams({ q, from, to, filter });
   params.set(
     'select',
-    'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,user_tier,input_tokens,output_tokens,model_used'
+    'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,feedback,user_tier,input_tokens,output_tokens,model_used'
   );
   params.set('order', 'created_at.desc,turn_number.desc');
   params.set('limit', String(safePageSize));
@@ -429,7 +486,7 @@ export async function getSessionThread({ supabaseUrl, serviceRoleKey, sessionId 
   const params = new URLSearchParams({
     session_id: `eq.${sessionId.trim()}`,
     select:
-      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,user_tier,input_tokens,output_tokens,model_used',
+      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,feedback,user_tier,input_tokens,output_tokens,model_used',
     order: 'turn_number.asc,created_at.asc',
   });
 
@@ -475,7 +532,7 @@ export async function queryAllQaLogsForExport({
     const params = buildQaLogFilterParams({ q, from, to, filter });
     params.set(
       'select',
-      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,user_tier,input_tokens,output_tokens,model_used'
+      'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,feedback,user_tier,input_tokens,output_tokens,model_used'
     );
     params.set('order', 'created_at.desc,turn_number.desc');
     params.set('limit', String(limit));

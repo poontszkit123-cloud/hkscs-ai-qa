@@ -234,3 +234,65 @@ export function getOrIssueVisitorId(req, res) {
   appendSetCookie(res, parts.join('; '));
   return { visitorId: created, isNew: true };
 }
+
+export const FEEDBACK_TOKEN_TTL_SECONDS = 24 * 60 * 60; // 24 小時
+
+const FEEDBACK_UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * 簽發回覆回饋專用 HMAC Token（綁定 qa_logs.id 與 session_id，防止偽造或篡改他人紀錄）
+ */
+export function createFeedbackToken({ logId, sessionId }, ttlSeconds = FEEDBACK_TOKEN_TTL_SECONDS) {
+  const lid = String(logId || '').trim().toLowerCase();
+  const sid = String(sessionId || '').trim().toLowerCase();
+  if (!FEEDBACK_UUID_V4_RE.test(lid) || !FEEDBACK_UUID_V4_RE.test(sid)) {
+    return null;
+  }
+  const payload = {
+    lid,
+    sid,
+    exp: Date.now() + ttlSeconds * 1000,
+    v: 1,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getTierSigningSecret())
+    .update(`feedback:${payloadB64}`, 'utf8')
+    .digest('base64url');
+  return `${payloadB64}.${sig}`;
+}
+
+/**
+ * 驗證回覆回饋 Token（常數時間比對 HMAC 簽章與有效期限）
+ */
+export function verifyFeedbackToken(token) {
+  if (typeof token !== 'string' || !token) return null;
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0 || dotIdx === token.length - 1) return null;
+
+  const payloadB64 = token.slice(0, dotIdx);
+  const sigB64 = token.slice(dotIdx + 1);
+
+  try {
+    const expectedSig = crypto
+      .createHmac('sha256', getTierSigningSecret())
+      .update(`feedback:${payloadB64}`, 'utf8')
+      .digest();
+    const providedSig = Buffer.from(sigB64, 'base64url');
+    if (expectedSig.length !== providedSig.length) return null;
+    if (!crypto.timingSafeEqual(expectedSig, providedSig)) return null;
+
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!payload || typeof payload.exp !== 'number' || Date.now() >= payload.exp) {
+      return null;
+    }
+    const lid = typeof payload.lid === 'string' ? payload.lid.trim().toLowerCase() : '';
+    const sid = typeof payload.sid === 'string' ? payload.sid.trim().toLowerCase() : '';
+    if (!FEEDBACK_UUID_V4_RE.test(lid) || !FEEDBACK_UUID_V4_RE.test(sid)) {
+      return null;
+    }
+    return { logId: lid, sessionId: sid };
+  } catch {
+    return null;
+  }
+}
