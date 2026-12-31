@@ -4,8 +4,8 @@ import { extractText } from 'unpdf';
 const RESOURCE_LIBRARY_HOME =
   'https://blog.scs.org.hk/%e9%97%9c%e5%95%9f%e6%96%87%e8%ab%96%e6%80%a7%e5%80%ab%e7%90%86%e8%88%87%e4%b8%96%e7%95%8c%e8%a7%80/';
 
-const DEFAULT_OCR_MODEL = process.env.PDF_OCR_MODEL || 'gemini-2.5-flash-lite';
-const DEFAULT_OCR_FALLBACK_MODEL = 'gemini-2.5-flash';
+const DEFAULT_OCR_MODEL = process.env.PDF_OCR_MODEL || 'gemini-3.5-flash-lite';
+const DEFAULT_OCR_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const DEFAULT_PAGES_PER_BATCH = 6;
 const BATCH_PACING_MS = 900;
 
