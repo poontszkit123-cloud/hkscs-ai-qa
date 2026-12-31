@@ -143,7 +143,13 @@ function formatErrorDetails(err) {
   return parts.join(' | ');
 }
 
+function isStorageQuotaError(err) {
+  const msg = `${err?.message || ''} ${err?.cause?.message || ''}`;
+  return /exhausted your storage limit|storage limit of \d+ bytes/i.test(msg);
+}
+
 function isRetryableError(err) {
+  if (isStorageQuotaError(err)) return false;
   const status = err?.status || err?.code || err?.response?.status;
   if ([429, 500, 502, 503, 504].includes(Number(status))) return true;
   const msg = `${err?.message || ''} ${err?.cause?.code || ''} ${err?.cause?.message || ''}`;
@@ -1018,6 +1024,8 @@ async function main() {
 
   if (uploadQueue.length > 0) {
     await fs.mkdir(TMP_DIR, { recursive: true });
+    let storageQuotaHit = false;
+    let skippedDueToQuota = 0;
 
     const { succeeded, failed } = await runPool(
       uploadQueue,
@@ -1094,6 +1102,10 @@ async function main() {
           };
           console.log(`${progress} 完成：${task.label}`);
         } else if (task.kind === 'resource_pdf') {
+          if (storageQuotaHit) {
+            skippedDueToQuota += 1;
+            return;
+          }
           const { pdf, existing } = task;
           const downloaded = await withRetry(async () => {
             const res = await fetch(pdf.url, {
@@ -1144,13 +1156,28 @@ async function main() {
 
           const displayName = buildResourcePdfDisplayName(pdf);
           const customMetadata = buildResourcePdfMetadata(pdf);
-          const documentName = await uploadFileAndWait(ai, {
-            file: new Blob([downloaded.buf], { type: 'application/pdf' }),
-            storeName,
-            displayName,
-            mimeType: 'application/pdf',
-            customMetadata,
-          });
+          let documentName;
+          try {
+            documentName = await uploadFileAndWait(ai, {
+              file: new Blob([downloaded.buf], { type: 'application/pdf' }),
+              storeName,
+              displayName,
+              mimeType: 'application/pdf',
+              customMetadata,
+            });
+          } catch (err) {
+            if (isStorageQuotaError(err)) {
+              if (!storageQuotaHit) {
+                storageQuotaHit = true;
+                console.warn(
+                  '\n⚠️ Gemini File Search 儲存空間已達上限（免費版 1 GB），本次停止上傳餘下資源庫 PDF（一般文章與頁面不受影響）。'
+                );
+              }
+              skippedDueToQuota += 1;
+              return;
+            }
+            throw err;
+          }
 
           state.resourcePdfs[pdf.key] = {
             type: 'resource_pdf',
@@ -1181,8 +1208,13 @@ async function main() {
     await fs.rm(TMP_DIR, { recursive: true, force: true }).catch(() => {});
     await saveState(state);
 
+    const actualSucceeded = Math.max(0, succeeded - skippedDueToQuota);
     console.log('\n========================================');
-    console.log(`同步完成！成功：${succeeded}，失敗：${failed}`);
+    console.log(
+      `同步完成！成功：${actualSucceeded}，失敗：${failed}${
+        skippedDueToQuota > 0 ? `，因空間上限略過 PDF：${skippedDueToQuota}` : ''
+      }`
+    );
     console.log(`FILE_SEARCH_STORE_NAME=${storeName}`);
     console.log(
       `目前知識庫累計：文章 ${Object.keys(state.posts).length} 篇｜靜態頁面 ${
