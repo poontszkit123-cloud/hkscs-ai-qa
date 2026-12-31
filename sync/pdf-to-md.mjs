@@ -5,9 +5,10 @@ const RESOURCE_LIBRARY_HOME =
   'https://blog.scs.org.hk/%e9%97%9c%e5%95%9f%e6%96%87%e8%ab%96%e6%80%a7%e5%80%ab%e7%90%86%e8%88%87%e4%b8%96%e7%95%8c%e8%a7%80/';
 
 const DEFAULT_OCR_MODEL = process.env.PDF_OCR_MODEL || 'gemini-3.5-flash-lite';
-const DEFAULT_OCR_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
+const DEFAULT_OCR_FALLBACK_MODEL = 'gemini-3.8-flash';
 const DEFAULT_PAGES_PER_BATCH = 6;
 const BATCH_PACING_MS = 900;
+const exhaustedOcrModels = new Set();
 
 const OCR_PROMPT = `請將這份 PDF 頁面逐字忠實轉錄為乾淨的 Markdown 正文：
 1. 保留原本語言（繁體中文保持香港繁體中文，英文段落保持英文，切勿翻譯）。
@@ -31,6 +32,16 @@ function isModelNotFoundError(err) {
   const status = Number(err?.status || err?.code || err?.response?.status);
   if (status === 404) return true;
   return /\b(NOT_FOUND|is not found|does not exist)\b/i.test(String(err?.message || ''));
+}
+
+export function isDailyQuotaExceededError(err) {
+  const msg = `${err?.message || ''} ${err?.cause?.message || ''}`;
+  if (/exhausted your storage limit|storage limit of \d+ bytes/i.test(msg)) return false;
+  const status = Number(err?.status || err?.code || err?.response?.status);
+  if (status !== 429 && !/\bRESOURCE_EXHAUSTED\b/i.test(msg)) return false;
+  return /per day|PerDay|requests per day|GenerateRequestsPerDay|InputTokensPerModelPerDay|retry in \d+h|"retryDelay"\s*:\s*"\d{4,}s"/i.test(
+    msg
+  );
 }
 
 /**
@@ -203,7 +214,13 @@ export async function ocrPdfWithGemini({
   const batches = await slicePdfPages(pdfBuffer, pagesPerBatch);
   const totalPages = batches[0]?.totalPages || batches.length;
   const outputs = [];
-  let activeModel = model;
+  const modelChain = [model, fallbackModel].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+  let activeModel = modelChain.find((m) => !exhaustedOcrModels.has(m));
+  if (!activeModel) {
+    const quotaErr = new Error('All configured OCR models exhausted daily quota (PerDay)');
+    quotaErr.status = 429;
+    throw quotaErr;
+  }
 
   for (let i = 0; i < batches.length; i += 1) {
     const batch = batches[i];
@@ -239,13 +256,25 @@ export async function ocrPdfWithGemini({
     });
 
     let response;
-    try {
-      response = await runCall(() => ai.models.generateContent(requestPayload(activeModel)), batchLabel);
-    } catch (err) {
-      if (activeModel !== fallbackModel && isModelNotFoundError(err)) {
-        activeModel = fallbackModel;
-        response = await runCall(() => ai.models.generateContent(requestPayload(activeModel)), batchLabel);
-      } else {
+    while (true) {
+      try {
+        response = await runCall(
+          () => ai.models.generateContent(requestPayload(activeModel)),
+          batchLabel
+        );
+        break;
+      } catch (err) {
+        if (isModelNotFoundError(err) || isDailyQuotaExceededError(err)) {
+          exhaustedOcrModels.add(activeModel);
+          const nextModel = modelChain.find((m) => !exhaustedOcrModels.has(m));
+          if (nextModel) {
+            console.warn(
+              `⚠️ OCR 模型 ${activeModel} 不可用或已達每日免費額度上限，本輪自動切換至備援模型 ${nextModel}（保留線上聊天備援模型不受影響）`
+            );
+            activeModel = nextModel;
+            continue;
+          }
+        }
         throw err;
       }
     }

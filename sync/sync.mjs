@@ -6,7 +6,12 @@ import { fileURLToPath } from 'node:url';
 import * as cheerio from 'cheerio';
 import { GoogleGenAI } from '@google/genai';
 import { buildDocumentMarkdown, decodeHtmlEntities, formatDateYMD } from './html-to-md.mjs';
-import { analyzePdfText, buildResourcePdfMarkdown, ocrPdfWithGemini } from './pdf-to-md.mjs';
+import {
+  analyzePdfText,
+  buildResourcePdfMarkdown,
+  isDailyQuotaExceededError,
+  ocrPdfWithGemini,
+} from './pdf-to-md.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -180,7 +185,7 @@ function isDailyRateLimitError(err) {
 }
 
 function isRetryableError(err) {
-  if (isStorageQuotaError(err)) return false;
+  if (isStorageQuotaError(err) || isDailyQuotaExceededError(err)) return false;
   const status = err?.status || err?.code || err?.response?.status;
   if ([429, 500, 502, 503, 504].includes(Number(status))) return true;
   const msg = `${err?.message || ''} ${err?.cause?.code || ''} ${err?.cause?.message || ''}`;
@@ -1373,7 +1378,7 @@ async function main() {
             updatedAt: new Date().toISOString(),
           };
           console.log(
-            `${progress} 完成 [${extractMethod === 'digital-text' ? '數位抽字' : 'OCR'}] (${(
+            `${progress} 完成 [${extractMethod === 'digital-text' ? '數位抽字' : `OCR:${ocrModelUsed || 'gemini'}`}] (${(
               downloaded.buf.length / 1024
             ).toFixed(0)} KB -> ${(mdBuffer.length / 1024).toFixed(1)} KB)：${task.label}`
           );
