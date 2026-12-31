@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import * as cheerio from 'cheerio';
 import { GoogleGenAI } from '@google/genai';
 import { buildDocumentMarkdown, decodeHtmlEntities, formatDateYMD } from './html-to-md.mjs';
+import { analyzePdfText, buildResourcePdfMarkdown, ocrPdfWithGemini } from './pdf-to-md.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -43,7 +44,9 @@ function parseArgs(argv) {
     limit: 20,
     pdfLimit: null, // null -> all/pdfs-only 時為 Infinity，其餘模式預設 0
     concurrency: DEFAULT_CONCURRENCY,
+    concurrencyExplicit: false,
     force: false,
+    purgeRawPdfs: false,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -57,6 +60,8 @@ function parseArgs(argv) {
     } else if (arg === '--pdfs-only') {
       opts.mode = 'pdfs-only';
       opts.limit = 0;
+    } else if (arg === '--purge-raw-pdfs') {
+      opts.purgeRawPdfs = true;
     } else if (arg === '--pdf-limit') {
       const val = Number(argv[i + 1]);
       if (!Number.isFinite(val) || val < 0) {
@@ -89,11 +94,16 @@ function parseArgs(argv) {
       const val = Number(argv[i + 1]);
       if (Number.isFinite(val) && val >= 1 && val <= 5) {
         opts.concurrency = Math.floor(val);
+        opts.concurrencyExplicit = true;
       }
       i += 1;
     } else if (arg === '--force') {
       opts.force = true;
     }
+  }
+
+  if (opts.mode === 'pdfs-only' && !opts.concurrencyExplicit) {
+    opts.concurrency = 2;
   }
 
   if (opts.pdfLimit === null) {
@@ -146,6 +156,13 @@ function formatErrorDetails(err) {
 function isStorageQuotaError(err) {
   const msg = `${err?.message || ''} ${err?.cause?.message || ''}`;
   return /exhausted your storage limit|storage limit of \d+ bytes/i.test(msg);
+}
+
+function isDailyRateLimitError(err) {
+  if (isStorageQuotaError(err)) return false;
+  const status = Number(err?.status || err?.code || err?.response?.status);
+  const msg = `${err?.message || ''} ${err?.cause?.message || ''}`;
+  return status === 429 || /\b(RESOURCE_EXHAUSTED|Quota exceeded|rate limit|per day)\b/i.test(msg);
 }
 
 function isRetryableError(err) {
@@ -557,7 +574,7 @@ async function uploadFileAndWait(ai, { file, filePath, storeName, displayName, m
 /**
  * 以固定並行上限執行任務，並定期寫入斷點 state
  */
-async function runPool(tasks, concurrency, workerFn, onCheckpoint) {
+async function runPool(tasks, concurrency, workerFn, onCheckpoint, checkpointInterval = CHECKPOINT_INTERVAL) {
   let cursor = 0;
   let completed = 0;
   let succeeded = 0;
@@ -578,7 +595,7 @@ async function runPool(tasks, concurrency, workerFn, onCheckpoint) {
         console.error(`[失敗] ${task.label}：${formatErrorDetails(err)}`);
       } finally {
         completed += 1;
-        if (completed % CHECKPOINT_INTERVAL === 0) {
+        if (completed % checkpointInterval === 0) {
           await onCheckpoint(completed, tasks.length);
         }
       }
@@ -884,6 +901,66 @@ async function main() {
   const storeName = await ensureFileSearchStore(ai, state, DEFAULT_STORE_DISPLAY_NAME);
   await saveState(state);
 
+  // 安全清除舊版原始二進位資源庫 PDF（絕不觸碰 posts、pages 或 customDocs）
+  if (opts.purgeRawPdfs) {
+    const targets = Object.entries(state.resourcePdfs || {}).filter(
+      ([, info]) => info?.format !== 'markdown'
+    );
+    console.log(`\n[安全清理] 找到 ${targets.length} 份舊版原始二進位資源庫 PDF（不會觸動任何網誌文章或靜態頁）。`);
+    let purged = 0;
+    let purgeFailed = 0;
+    if (targets.length > 0) {
+      await runPool(
+        targets.map(([key, info]) => ({ key, info, label: `舊版 PDF「${truncateUtf8Bytes(info?.title || key, 64)}」` })),
+        8,
+        async (task) => {
+          if (task.info?.documentName) {
+            await withRetry(
+              () =>
+                ai.fileSearchStores.documents.delete({
+                  name: task.info.documentName,
+                  config: { force: true },
+                }),
+              `刪除 ${task.label}`
+            ).catch((err) => {
+              const status = Number(err?.status || err?.code);
+              if (status === 404 || /NOT_FOUND|404/i.test(String(err?.message || ''))) {
+                return;
+              }
+              throw err;
+            });
+          }
+          delete state.resourcePdfs[task.key];
+          purged += 1;
+          if (purged % 25 === 0 || purged === targets.length) {
+            console.log(`  清理進度：${purged}/${targets.length}`);
+          }
+        },
+        async () => {
+          await saveState(state);
+        },
+        20
+      ).then(({ failed }) => {
+        purgeFailed = failed;
+      });
+      await saveState(state);
+    }
+
+    console.log('\n========================================');
+    console.log(`已安全清除 ${purged} 份舊版原始 PDF（失敗：${purgeFailed}）。`);
+    console.log(
+      `目前知識庫累計：文章 ${Object.keys(state.posts).length} 篇｜靜態頁面 ${
+        Object.keys(state.pages).length
+      } 頁｜資源庫 PDF ${Object.keys(state.resourcePdfs).length} 份｜自訂文件 ${
+        Object.keys(state.customDocs).length
+      } 份`
+    );
+    console.log('========================================');
+    if (purgeFailed > 0) process.exitCode = 1;
+    if (opts.mode === 'limit' && opts.pdfLimit === 0) return;
+    if (!process.argv.includes('--pdfs-only') && !process.argv.includes('--all')) return;
+  }
+
   // 2. 抓取網站靜態頁面與文章
   console.log('\n[步驟 1/5] 抓取機構靜態頁面...');
   const pages = await fetchWordPressItems({ type: 'page', limit: 100 });
@@ -974,7 +1051,7 @@ async function main() {
     const existingPdfsToProbe = [];
     for (const pdf of collectedPdfs) {
       const existing = state.resourcePdfs[pdf.key];
-      if (opts.force || !existing?.documentName) {
+      if (opts.force || !existing?.documentName || existing.format !== 'markdown') {
         newPdfs.push({ pdf, existing });
       } else {
         existingPdfsToProbe.push(pdf);
@@ -1025,7 +1102,12 @@ async function main() {
   if (uploadQueue.length > 0) {
     await fs.mkdir(TMP_DIR, { recursive: true });
     let storageQuotaHit = false;
+    let ocrQuotaHit = false;
     let skippedDueToQuota = 0;
+    let digitalCount = 0;
+    let ocrCount = 0;
+    let totalRawPdfBytes = 0;
+    let totalMdBytes = 0;
 
     const { succeeded, failed } = await runPool(
       uploadQueue,
@@ -1136,7 +1218,12 @@ async function main() {
           }
 
           const sha256 = crypto.createHash('sha256').update(downloaded.buf).digest('hex');
-          if (!opts.force && existing?.documentName && existing.sha256 === sha256) {
+          if (
+            !opts.force &&
+            existing?.documentName &&
+            existing.format === 'markdown' &&
+            existing.sha256 === sha256
+          ) {
             state.resourcePdfs[pdf.key] = {
               ...existing,
               title: pdf.title,
@@ -1150,6 +1237,54 @@ async function main() {
             return;
           }
 
+          // 混合萃取：數位文字版直接本機抽字（0 次 API），掃描版才呼叫 Gemini 分頁 OCR
+          const analysis = await analyzePdfText(downloaded.buf);
+          let bodyMarkdown = '';
+          let extractMethod = 'digital-text';
+          let pageCount = analysis.totalPages || 0;
+          let ocrModelUsed = null;
+
+          if (analysis.isDigital) {
+            bodyMarkdown = analysis.text;
+          } else {
+            if (ocrQuotaHit) {
+              skippedDueToQuota += 1;
+              return;
+            }
+            extractMethod = 'gemini-ocr';
+            try {
+              const ocrResult = await ocrPdfWithGemini({
+                ai,
+                pdfBuffer: downloaded.buf,
+                title: pdf.title,
+                withRetry,
+              });
+              bodyMarkdown = ocrResult.text;
+              pageCount = pageCount || ocrResult.pageCount;
+              ocrModelUsed = ocrResult.modelUsed;
+            } catch (err) {
+              if (isDailyRateLimitError(err)) {
+                if (!ocrQuotaHit) {
+                  ocrQuotaHit = true;
+                  console.warn(
+                    '\n⚠️ Gemini OCR 達到免費版每日請求上限，本次略過餘下掃描版 PDF（數位文字版 PDF 與一般文章仍會繼續處理；下次排程或手動重跑會自動接續）。'
+                  );
+                }
+                skippedDueToQuota += 1;
+                return;
+              }
+              throw err;
+            }
+          }
+
+          const markdown = buildResourcePdfMarkdown({
+            pdfMeta: pdf,
+            bodyMarkdown,
+            extractMethod,
+            pageCount,
+          });
+          const mdBuffer = Buffer.from(markdown, 'utf8');
+
           if (existing?.documentName) {
             await deleteDocumentSafely(ai, existing.documentName);
           }
@@ -1159,10 +1294,10 @@ async function main() {
           let documentName;
           try {
             documentName = await uploadFileAndWait(ai, {
-              file: new Blob([downloaded.buf], { type: 'application/pdf' }),
+              file: new Blob([mdBuffer], { type: 'text/markdown' }),
               storeName,
               displayName,
-              mimeType: 'application/pdf',
+              mimeType: 'text/markdown',
               customMetadata,
             });
           } catch (err) {
@@ -1179,8 +1314,19 @@ async function main() {
             throw err;
           }
 
+          if (extractMethod === 'digital-text') digitalCount += 1;
+          else ocrCount += 1;
+          totalRawPdfBytes += downloaded.buf.length;
+          totalMdBytes += mdBuffer.length;
+
           state.resourcePdfs[pdf.key] = {
             type: 'resource_pdf',
+            format: 'markdown',
+            extractMethod,
+            pageCount,
+            mdBytes: mdBuffer.length,
+            rawPdfBytes: downloaded.buf.length,
+            ocrModel: ocrModelUsed,
             pageId: pdf.pageId,
             url: pdf.url,
             title: pdf.title,
@@ -1194,14 +1340,17 @@ async function main() {
             updatedAt: new Date().toISOString(),
           };
           console.log(
-            `${progress} 完成 (${(downloaded.buf.length / 1024).toFixed(0)} KB)：${task.label}`
+            `${progress} 完成 [${extractMethod === 'digital-text' ? '數位抽字' : 'OCR'}] (${(
+              downloaded.buf.length / 1024
+            ).toFixed(0)} KB -> ${(mdBuffer.length / 1024).toFixed(1)} KB)：${task.label}`
           );
         }
       },
       async (completed, total) => {
         await saveState(state);
         console.log(`--- 已儲存斷點進度（${completed}/${total}）至 sync/sync-state.json ---`);
-      }
+      },
+      opts.mode === 'pdfs-only' ? 10 : CHECKPOINT_INTERVAL
     );
 
     // 清理暫存目錄
@@ -1212,9 +1361,18 @@ async function main() {
     console.log('\n========================================');
     console.log(
       `同步完成！成功：${actualSucceeded}，失敗：${failed}${
-        skippedDueToQuota > 0 ? `，因空間上限略過 PDF：${skippedDueToQuota}` : ''
+        skippedDueToQuota > 0 ? `，因上限略過 PDF：${skippedDueToQuota}` : ''
       }`
     );
+    if (digitalCount + ocrCount > 0) {
+      console.log(
+        `PDF 轉檔統計：數位抽字 ${digitalCount} 份｜Gemini OCR ${ocrCount} 份｜體積壓縮 ${(
+          totalRawPdfBytes /
+          1024 /
+          1024
+        ).toFixed(2)} MB -> ${(totalMdBytes / 1024 / 1024).toFixed(2)} MB`
+      );
+    }
     console.log(`FILE_SEARCH_STORE_NAME=${storeName}`);
     console.log(
       `目前知識庫累計：文章 ${Object.keys(state.posts).length} 篇｜靜態頁面 ${

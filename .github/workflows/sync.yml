@@ -21,6 +21,11 @@ on:
         required: false
         default: ''
         type: string
+      purge_raw_pdfs:
+        description: '安全清除舊版原始二進位資源庫 PDF（僅清理 resourcePdfs，不動原網誌文章與頁面）'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -55,7 +60,13 @@ jobs:
           SYNC_LIMIT: ${{ inputs.limit }}
           PDFS_ONLY: ${{ inputs.pdfs_only }}
           PDF_LIMIT: ${{ inputs.pdf_limit }}
+          PURGE_RAW_PDFS: ${{ inputs.purge_raw_pdfs }}
         run: |
+          if [ "$PURGE_RAW_PDFS" = "true" ]; then
+            node sync/sync.mjs --purge-raw-pdfs
+            exit $?
+          fi
+
           ARGS=()
           if [ "$PDFS_ONLY" = "true" ]; then
             ARGS+=(--pdfs-only)
