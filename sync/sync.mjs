@@ -45,6 +45,7 @@ function parseArgs(argv) {
     pdfLimit: null, // null -> all/pdfs-only 時為 Infinity，其餘模式預設 0
     concurrency: DEFAULT_CONCURRENCY,
     concurrencyExplicit: false,
+    maxMinutes: 65,
     force: false,
     purgeRawPdfs: false,
   };
@@ -97,6 +98,19 @@ function parseArgs(argv) {
         opts.concurrencyExplicit = true;
       }
       i += 1;
+    } else if (arg === '--max-minutes') {
+      const val = Number(argv[i + 1]);
+      if (!Number.isFinite(val) || val < 1) {
+        throw new Error('--max-minutes 需要大於 0 的數字，例如：--max-minutes 65');
+      }
+      opts.maxMinutes = val;
+      i += 1;
+    } else if (arg.startsWith('--max-minutes=')) {
+      const val = Number(arg.split('=')[1]);
+      if (!Number.isFinite(val) || val < 1) {
+        throw new Error('--max-minutes 需要大於 0 的數字，例如：--max-minutes=65');
+      }
+      opts.maxMinutes = val;
     } else if (arg === '--force') {
       opts.force = true;
     }
@@ -1101,9 +1115,18 @@ async function main() {
 
   if (uploadQueue.length > 0) {
     await fs.mkdir(TMP_DIR, { recursive: true });
+    const syncStartedAt = Date.now();
+    const maxBudgetMs = opts.maxMinutes * 60 * 1000;
+    const pdfQueueCount = uploadQueue.filter((t) => t.kind === 'resource_pdf').length;
+    const effectiveConcurrency =
+      !opts.concurrencyExplicit && pdfQueueCount > 10
+        ? Math.min(opts.concurrency, 2)
+        : opts.concurrency;
     let storageQuotaHit = false;
     let ocrQuotaHit = false;
+    let timeBudgetHit = false;
     let skippedDueToQuota = 0;
+    let skippedDueToTimeBudget = 0;
     let digitalCount = 0;
     let ocrCount = 0;
     let totalRawPdfBytes = 0;
@@ -1111,7 +1134,7 @@ async function main() {
 
     const { succeeded, failed } = await runPool(
       uploadQueue,
-      opts.concurrency,
+      effectiveConcurrency,
       async (task, idx) => {
         const progress = `[${idx + 1}/${uploadQueue.length}]`;
 
@@ -1186,6 +1209,16 @@ async function main() {
         } else if (task.kind === 'resource_pdf') {
           if (storageQuotaHit) {
             skippedDueToQuota += 1;
+            return;
+          }
+          if (timeBudgetHit || Date.now() - syncStartedAt >= maxBudgetMs) {
+            if (!timeBudgetHit) {
+              timeBudgetHit = true;
+              console.warn(
+                `\n⏱ 已達單次執行安全時間上限（${opts.maxMinutes} 分鐘），自動保留目前進度並結束本輪，餘下 PDF 將於下次同步自動接續。`
+              );
+            }
+            skippedDueToTimeBudget += 1;
             return;
           }
           const { pdf, existing } = task;
@@ -1357,11 +1390,16 @@ async function main() {
     await fs.rm(TMP_DIR, { recursive: true, force: true }).catch(() => {});
     await saveState(state);
 
-    const actualSucceeded = Math.max(0, succeeded - skippedDueToQuota);
+    const actualSucceeded = Math.max(
+      0,
+      succeeded - skippedDueToQuota - skippedDueToTimeBudget
+    );
     console.log('\n========================================');
     console.log(
       `同步完成！成功：${actualSucceeded}，失敗：${failed}${
         skippedDueToQuota > 0 ? `，因上限略過 PDF：${skippedDueToQuota}` : ''
+      }${
+        skippedDueToTimeBudget > 0 ? `，因時間上限留待下輪 PDF：${skippedDueToTimeBudget}` : ''
       }`
     );
     if (digitalCount + ocrCount > 0) {
