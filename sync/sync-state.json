@@ -1,7 +1,7 @@
 {
   "storeName": "fileSearchStores/hkscsknowledgebase-k2ih8zz1xtvg",
   "storeDisplayName": "hkscs-knowledge-base",
-  "lastSyncAt": "2026-12-31T00:45:59.329Z",
+  "lastSyncAt": "2026-12-31T09:14:13.239Z",
   "posts": {
     "13": {
       "type": "post",
@@ -16918,5 +16918,77 @@
       "displayName": "page-24564 | 關啟文論性倫理與世界觀資源庫 | https://blog.scs.org.hk/關啟文論性倫理與世界觀/"
     }
   },
-  "customDocs": {}
+  "customDocs": {},
+  "resourcePdfs": {
+    "66d8608b00ed5b90": {
+      "type": "resource_pdf",
+      "pageId": "24564",
+      "url": "https://blog.scs.org.hk/wp-content/uploads/2026/08/%E6%9B%B8%E4%BB%8B_%E9%97%9C%E5%95%9F%E6%96%87%E7%9A%84%E3%80%8A%E5%9F%BA%E7%9D%A3%E6%95%99%E7%9A%84%E4%B8%96%E7%95%8C%E8%A7%8012%E8%AC%9B%E3%80%8B__%E5%AE%A3%E9%81%93%E5%87%BA%E7%89%88%E7%A4%BE2018.pdf",
+      "title": "書介_關啟文的《基督教的世界觀12講》__宣道出版社2018",
+      "section": "Christian Worldview & Christian Scholarship 基督教世界觀與基督教學術",
+      "etag": "\"6a827f0f-21a83\"",
+      "lastModified": "Mon, 17 Aug 2026 03:25:03 GMT",
+      "contentLength": "137859",
+      "sha256": "c72b4e1324ee5caa5ecb17bf3c2972a89c655be82a8875dcfec81b9228959763",
+      "documentName": "fileSearchStores/hkscsknowledgebase-k2ih8zz1xtvg/documents/post24564-122018-httpsblogs-922kux8vslg6",
+      "displayName": "post-24564 | 書介_關啟文的《基督教的世界觀12講》__宣道出版社2018 | https://blog.scs.org.hk/wp-content/uploads/2026/08/書介_關啟文的《基督教的世界觀12講》__宣道出版社2018.pdf",
+      "updatedAt": "2026-12-31T09:14:05.879Z"
+    },
+    "b3e3c1528f20f6d1": {
+      "type": "resource_pdf",
+      "pageId": "24564",
+      "url": "https://blog.scs.org.hk/wp-content/uploads/2026/08/%E9%97%9C%E5%95%9F%E6%96%87_%E5%9F%BA%E7%9D%A3%E6%95%99%E8%88%87%E5%AD%B8%E8%A1%93%E7%A0%94%E7%A9%B6%E6%98%AF%E5%90%A6%E6%B0%B4%E7%81%AB%E4%B8%8D%E5%AE%B9%EF%BC%9F%E3%80%96%E5%9F%BA%E7%9D%A3%E5%AE%97%E6%95%99%E7%A0%94%E7%A9%B6%E8%88%87%E5%A4%A7%E5%AD%B8%E3%80%97%E7%A0%94%E8%A8%8E%E6%9C%83-2001.pdf",
+      "title": "關啟文_基督教與學術研究是否水火不容？〖基督宗教研究與大學〗研討會 2001",
+      "section": "Christian Worldview & Christian Scholarship 基督教世界觀與基督教學術",
+      "etag": "\"6a827f6a-1650af\"",
+      "lastModified": "Mon, 17 Aug 2026 03:26:34 GMT",
+      "contentLength": "1462447",
+      "sha256": "fd949ce47936698617eea2c49e61c2d1bc881aea9b277b03dd49c0f16b6dfe8e",
+      "documentName": "fileSearchStores/hkscsknowledgebase-k2ih8zz1xtvg/documents/post24564-httpsblogscsorghk-v4kvpkro7xs8",
+      "displayName": "post-24564 | 關啟文_基督教與學術研究是否水火不容？〖基督… | https://blog.scs.org.hk/wp-content/uploads/2026/08/關啟文_基督教與學術研究是否水火不容？〖基督宗教研究與大學〗研討會-2001.pdf",
+      "updatedAt": "2026-12-31T09:14:07.078Z"
+    },
+    "e80cdb42a2e34778": {
+      "type": "resource_pdf",
+      "pageId": "24564",
+      "url": "https://blog.scs.org.hk/wp-content/uploads/2026/08/%E9%97%9C%E5%95%9F%E6%96%87_%E4%B8%96%E4%BF%97%E5%8C%96%E6%B4%AA%E6%B5%81%E4%B8%AD%E7%9A%84%E5%9F%BA%E7%9D%A3%E5%8C%96%E5%AD%B8%E8%A1%93_%E6%9D%B1%E6%B5%B7%E5%A4%A7%E5%AD%B8%E5%9F%BA%E7%9D%A3%E6%95%99%E7%A0%94%E7%A9%B61998.pdf",
+      "title": "關啟文_世俗化洪流中的基督化學術_東海大學基督教研究1998",
+      "section": "Christian Worldview & Christian Scholarship 基督教世界觀與基督教學術",
+      "etag": "\"6a827f46-17b7b9\"",
+      "lastModified": "Mon, 17 Aug 2026 03:25:58 GMT",
+      "contentLength": "1554361",
+      "sha256": "628213fba33292d00cc334a55eac5759aaa5a72c066d05bb09e84e4716850a9d",
+      "documentName": "fileSearchStores/hkscsknowledgebase-k2ih8zz1xtvg/documents/post24564-1998-httpsblogscs-sr1t603uobh5",
+      "displayName": "post-24564 | 關啟文_世俗化洪流中的基督化學術_東海大學基督教研究1998 | https://blog.scs.org.hk/wp-content/uploads/2026/08/關啟文_世俗化洪流中的基督化學術_東海大學基督教研究1998.pdf",
+      "updatedAt": "2026-12-31T09:14:07.435Z"
+    },
+    "331b34c3bbee127f": {
+      "type": "resource_pdf",
+      "pageId": "24564",
+      "url": "https://blog.scs.org.hk/wp-content/uploads/2026/08/%E9%97%9C%E5%95%9F%E6%96%87_A-Comprehensive-Evaluation-of-Lloyd-Geeringa-Liberal-theologian2008.pdf",
+      "title": "關啟文_A Comprehensive Evaluation of Lloyd Geering(a Liberal theologian)2008",
+      "section": "Christian Worldview & Christian Scholarship 基督教世界觀與基督教學術",
+      "etag": "\"6a827f83-5342f6\"",
+      "lastModified": "Mon, 17 Aug 2026 03:26:59 GMT",
+      "contentLength": "5456630",
+      "sha256": "c3ae53b6fe688dc8ee91cc37af53d5ff1987d6290e725cc6a97ec5c5cfb08908",
+      "documentName": "fileSearchStores/hkscsknowledgebase-k2ih8zz1xtvg/documents/post24564-a-comprehensive-e-sldgk94y88st",
+      "displayName": "post-24564 | 關啟文_A Comprehensive Evaluation of Lloyd Geering(a Liberal theologian)2008 | https://blog.scs.org.hk/wp-content/uploads/2026/08/關啟文_A-Comprehensive-Evaluation-of-Lloyd-Geeringa-Liberal-theologian2008.pdf",
+      "updatedAt": "2026-12-31T09:14:07.889Z"
+    },
+    "111efe819a991eff": {
+      "type": "resource_pdf",
+      "pageId": "24564",
+      "url": "https://blog.scs.org.hk/wp-content/uploads/2026/08/%E9%97%9C%E5%95%9F%E6%96%87_Christian-theology-as-an-academic-subject-in-the-university-2002-1.pdf",
+      "title": "關啟文_Christian theology as an academic subject in the university-2002",
+      "section": "Christian Worldview & Christian Scholarship 基督教世界觀與基督教學術",
+      "etag": "\"6a827f95-24812f\"",
+      "lastModified": "Mon, 17 Aug 2026 03:27:17 GMT",
+      "contentLength": "2392367",
+      "sha256": "075eff16f04d634a43cbb0364864f4a383f844e7e17a3d3638afb8a6edd5ee28",
+      "documentName": "fileSearchStores/hkscsknowledgebase-k2ih8zz1xtvg/documents/post24564-christian-theolog-09k6s12u58ge",
+      "displayName": "post-24564 | 關啟文_Christian theology as an academic subject in the university-2002 | https://blog.scs.org.hk/wp-content/uploads/2026/08/關啟文_Christian-theology-as-an-academic-subject-in-the-university-2002-1.pdf",
+      "updatedAt": "2026-12-31T09:14:13.238Z"
+    }
+  }
 }
