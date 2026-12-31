@@ -114,10 +114,14 @@ async function main() {
     if (info?.documentName) activeDocNames.add(info.documentName);
     activeLogicalKeys.add(`custom:${fileName}`);
   }
+  for (const [key, info] of Object.entries(state.resourcePdfs || {})) {
+    if (info?.documentName) activeDocNames.add(info.documentName);
+    activeLogicalKeys.add(`resource_pdf:${key}`);
+  }
 
   console.log(`目標 Store：${storeName}`);
   console.log(
-    `sync-state.json 有效文件：${activeDocNames.size}（文章 ${Object.keys(state.posts || {}).length}｜靜態頁面 ${Object.keys(state.pages || {}).length}｜自訂 ${Object.keys(state.customDocs || {}).length}）`
+    `sync-state.json 有效文件：${activeDocNames.size}（文章 ${Object.keys(state.posts || {}).length}｜靜態頁面 ${Object.keys(state.pages || {}).length}｜資源庫 PDF ${Object.keys(state.resourcePdfs || {}).length}｜自訂 ${Object.keys(state.customDocs || {}).length}）`
   );
 
   const ai = new GoogleGenAI({

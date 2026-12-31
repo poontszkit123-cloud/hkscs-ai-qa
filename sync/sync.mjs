@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as cheerio from 'cheerio';
 import { GoogleGenAI } from '@google/genai';
 import { buildDocumentMarkdown, decodeHtmlEntities, formatDateYMD } from './html-to-md.mjs';
 
@@ -27,10 +28,20 @@ const SUPPORTED_CUSTOM_EXTS = new Map([
   ['.txt', 'text/plain'],
 ]);
 
+const MAX_PDF_BYTES = 95 * 1024 * 1024; // Gemini File Search 單檔上限 100 MB
+const RESOURCE_PDF_PAGES = [
+  {
+    pageId: '24564',
+    label: '關啟文論性倫理與世界觀資源庫',
+    url: 'https://blog.scs.org.hk/%e9%97%9c%e5%95%9f%e6%96%87%e8%ab%96%e6%80%a7%e5%80%ab%e7%90%86%e8%88%87%e4%b8%96%e7%95%8c%e8%a7%80/',
+  },
+];
+
 function parseArgs(argv) {
   const opts = {
-    mode: 'limit', // 'limit' | 'all' | 'pages-only'
+    mode: 'limit', // 'limit' | 'all' | 'pages-only' | 'pdfs-only'
     limit: 20,
+    pdfLimit: null, // null -> all/pdfs-only 時為 Infinity，其餘模式預設 0
     concurrency: DEFAULT_CONCURRENCY,
     force: false,
   };
@@ -43,6 +54,22 @@ function parseArgs(argv) {
     } else if (arg === '--pages-only') {
       opts.mode = 'pages-only';
       opts.limit = 0;
+    } else if (arg === '--pdfs-only') {
+      opts.mode = 'pdfs-only';
+      opts.limit = 0;
+    } else if (arg === '--pdf-limit') {
+      const val = Number(argv[i + 1]);
+      if (!Number.isFinite(val) || val < 0) {
+        throw new Error('--pdf-limit 需要 0 或正整數，例如：node sync/sync.mjs --pdfs-only --pdf-limit 5');
+      }
+      opts.pdfLimit = Math.floor(val);
+      i += 1;
+    } else if (arg.startsWith('--pdf-limit=')) {
+      const val = Number(arg.split('=')[1]);
+      if (!Number.isFinite(val) || val < 0) {
+        throw new Error('--pdf-limit 需要 0 或正整數，例如：--pdf-limit=5');
+      }
+      opts.pdfLimit = Math.floor(val);
     } else if (arg === '--limit') {
       const val = Number(argv[i + 1]);
       if (!Number.isFinite(val) || val < 0) {
@@ -67,6 +94,10 @@ function parseArgs(argv) {
     } else if (arg === '--force') {
       opts.force = true;
     }
+  }
+
+  if (opts.pdfLimit === null) {
+    opts.pdfLimit = opts.mode === 'all' || opts.mode === 'pdfs-only' ? Infinity : 0;
   }
 
   return opts;
@@ -154,6 +185,7 @@ async function loadState() {
       posts: parsed.posts || {},
       pages: parsed.pages || {},
       customDocs: parsed.customDocs || {},
+      resourcePdfs: parsed.resourcePdfs || {},
     };
   } catch {
     return {
@@ -163,6 +195,7 @@ async function loadState() {
       posts: {},
       pages: {},
       customDocs: {},
+      resourcePdfs: {},
     };
   }
 }
@@ -582,6 +615,225 @@ async function collectCustomDocs() {
   }
 }
 
+/**
+ * 掃描資源庫靜態頁（例如「關啟文論性倫理與世界觀資源庫」#24564）內的 PDF 連結並去重
+ */
+export async function collectResourcePdfs(pages = []) {
+  const byUrl = new Map();
+
+  for (const target of RESOURCE_PDF_PAGES) {
+    const matchedPage = pages.find((p) => String(p.id) === target.pageId);
+    let contentHtml = matchedPage?.contentHtml || '';
+
+    if (!contentHtml) {
+      const html = await withRetry(async () => {
+        const res = await fetch(target.url, {
+          headers: { 'User-Agent': 'HKSCS-AI-QA-Sync/1.0' },
+          signal: AbortSignal.timeout(20000),
+        });
+        if (!res.ok) {
+          const err = new Error(`HTTP ${res.status} ${res.statusText} (${target.url})`);
+          err.status = res.status;
+          throw err;
+        }
+        return res.text();
+      }, `抓取資源庫頁面 ${target.label}`);
+      const $page = cheerio.load(html);
+      contentHtml = $page('.entry-content, article, main').first().html() || '';
+    }
+
+    if (!contentHtml) {
+      console.warn(`警告：無法取得資源庫頁面內容（${target.label} #${target.pageId}）`);
+      continue;
+    }
+
+    const $ = cheerio.load(`<div id="__res_root__">${contentHtml}</div>`);
+    let currentSection = '';
+
+    $('#__res_root__')
+      .find('h2, h3, h4, a[href]')
+      .each((_, el) => {
+        const tag = el.tagName?.toLowerCase() || '';
+        if (tag === 'h2' || tag === 'h3' || tag === 'h4') {
+          const headingText = $(el).text().replace(/\s+/g, ' ').trim();
+          if (headingText && headingText !== '目錄' && headingText !== '返回目錄') {
+            currentSection = headingText;
+          }
+          return;
+        }
+
+        const rawHref = ($(el).attr('href') || '').trim();
+        if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('mailto:')) return;
+
+        let parsedUrl;
+        try {
+          parsedUrl = new URL(rawHref, target.url);
+        } catch {
+          return;
+        }
+
+        const host = parsedUrl.hostname.toLowerCase();
+        if (!(host === 'scs.org.hk' || host.endsWith('.scs.org.hk'))) return;
+        if (!/\.pdf$/i.test(parsedUrl.pathname)) return;
+
+        const fullUrl = parsedUrl.href;
+        if (byUrl.has(fullUrl)) return;
+
+        let decodedFileName = '';
+        try {
+          decodedFileName = decodeURIComponent(path.posix.basename(parsedUrl.pathname)).replace(
+            /\.pdf$/i,
+            ''
+          );
+        } catch {
+          decodedFileName = path.posix.basename(parsedUrl.pathname).replace(/\.pdf$/i, '');
+        }
+
+        const title = decodeHtmlEntities($(el).text()) || decodedFileName || '資源庫 PDF';
+        const yearMatch = title.match(/\b((?:19|20)\d{2})\b/);
+        const urlDateMatch = fullUrl.match(/\/((?:19|20)\d{2})\/(\d{2})\//);
+        const dateHint = yearMatch
+          ? `${yearMatch[1]}-01-01`
+          : urlDateMatch
+            ? `${urlDateMatch[1]}-${urlDateMatch[2]}-01`
+            : '';
+
+        const key = crypto.createHash('sha256').update(fullUrl).digest('hex').slice(0, 16);
+        byUrl.set(fullUrl, {
+          key,
+          pageId: target.pageId,
+          sourceLabel: target.label,
+          title,
+          section: currentSection || target.label,
+          url: fullUrl,
+          dateHint,
+        });
+      });
+  }
+
+  return Array.from(byUrl.values());
+}
+
+/**
+ * 組合資源庫 PDF 的 displayName（相容現行 worker/src/gemini.js 的 post-<ID> | <標題> | <URL> 解析規則）
+ */
+export function buildResourcePdfDisplayName(pdf) {
+  const prefix = `post-${pdf.pageId}`;
+  let readableUrl = pdf.url;
+  try {
+    readableUrl = decodeURI(pdf.url);
+  } catch {
+    readableUrl = pdf.url;
+  }
+
+  const rawTitle = (pdf.title || '資源庫 PDF').replace(/\|/g, '｜');
+  const urlBytes = Buffer.byteLength(readableUrl, 'utf8');
+  const overheadBytes = Buffer.byteLength(`${prefix} |  | `, 'utf8');
+
+  if (overheadBytes + urlBytes <= 204) {
+    const titleBudget = Math.min(120, 240 - overheadBytes - urlBytes);
+    const cleanTitle = truncateUtf8Bytes(rawTitle, titleBudget);
+    return `${prefix} | ${cleanTitle} | ${readableUrl}`;
+  }
+
+  const shortUrl = `https://${WPCOM_SITE}/?p=${pdf.pageId}`;
+  const fallbackBudget = Math.min(
+    120,
+    240 - overheadBytes - Buffer.byteLength(shortUrl, 'utf8')
+  );
+  const cleanTitle = truncateUtf8Bytes(rawTitle, fallbackBudget);
+  return truncateUtf8Bytes(`${prefix} | ${cleanTitle} | ${shortUrl}`, 240);
+}
+
+/**
+ * 組合資源庫 PDF 的 customMetadata（嚴格控管 UTF-8 240 bytes 內，且 doc_type 設為 resource_pdf 避免污染 doc_type="page" 查詢）
+ */
+export function buildResourcePdfMetadata(pdf) {
+  let readableUrl = pdf.url;
+  try {
+    readableUrl = decodeURI(pdf.url);
+  } catch {
+    readableUrl = pdf.url;
+  }
+  const shortUrl = `https://${WPCOM_SITE}/?p=${pdf.pageId}`;
+  const safeUrl =
+    Buffer.byteLength(String(pdf.url || ''), 'utf8') <= 240
+      ? pdf.url
+      : Buffer.byteLength(readableUrl, 'utf8') <= 240
+        ? readableUrl
+        : shortUrl;
+
+  const entries = [
+    { key: 'title', stringValue: truncateUtf8Bytes(pdf.title || '資源庫 PDF', 240) },
+    { key: 'url', stringValue: truncateUtf8Bytes(safeUrl, 240) },
+    {
+      key: 'category',
+      stringValue: truncateUtf8Bytes(pdf.section || pdf.sourceLabel || '資源庫', 240),
+    },
+    { key: 'date', stringValue: pdf.dateHint || '' },
+    { key: 'doc_type', stringValue: 'resource_pdf' },
+    { key: 'source_id', stringValue: String(pdf.key) },
+  ];
+
+  return entries.filter((e) => e.stringValue && e.stringValue.length > 0);
+}
+
+/**
+ * 對已同步過的資源庫 PDF 發送輕量 HEAD 請求，檢查 ETag／Last-Modified／Content-Length 是否變更
+ */
+async function probeExistingPdfs(items, resourcePdfsState, concurrency = 12) {
+  const changed = [];
+  let cursor = 0;
+
+  async function worker() {
+    while (true) {
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= items.length) return;
+      const pdf = items[idx];
+      const existing = resourcePdfsState[pdf.key];
+      if (!existing?.documentName) {
+        changed.push({ pdf, existing });
+        continue;
+      }
+
+      try {
+        const res = await fetch(pdf.url, {
+          method: 'HEAD',
+          headers: { 'User-Agent': 'HKSCS-AI-QA-Sync/1.0' },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!res.ok) {
+          console.warn(`[PDF 檢查略過] HTTP ${res.status}：${pdf.title}`);
+          continue;
+        }
+        const etag = (res.headers.get('etag') || '').trim();
+        const lastModified = (res.headers.get('last-modified') || '').trim();
+        const contentLength = (res.headers.get('content-length') || '').trim();
+
+        const sameEtag = Boolean(etag && existing.etag && etag === existing.etag);
+        const sameMeta = Boolean(
+          lastModified &&
+            existing.lastModified &&
+            lastModified === existing.lastModified &&
+            (!contentLength || !existing.contentLength || contentLength === existing.contentLength)
+        );
+
+        if (sameEtag || sameMeta) {
+          continue;
+        }
+        changed.push({ pdf, existing });
+      } catch (err) {
+        console.warn(`[PDF 檢查暫時失敗，保留既有版本] ${pdf.title}：${err?.message || err}`);
+      }
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
+  await Promise.all(workers);
+  return changed;
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
 
@@ -608,13 +860,17 @@ async function main() {
   });
 
   console.log('=== 香港性文化學會（HKSCS）AI 知識庫同步工具 ===');
+  const modeLabel =
+    opts.mode === 'all'
+      ? '全站同步 (--all)'
+      : opts.mode === 'pages-only'
+        ? '僅靜態頁面與自訂文件 (--pages-only)'
+        : opts.mode === 'pdfs-only'
+          ? '僅資源庫 PDF (--pdfs-only)'
+          : `測試限量同步 (--limit ${opts.limit})`;
   console.log(
-    `執行模式：${
-      opts.mode === 'all'
-        ? '全站同步 (--all)'
-        : opts.mode === 'pages-only'
-          ? '僅靜態頁面與自訂文件 (--pages-only)'
-          : `測試限量同步 (--limit ${opts.limit})`
+    `執行模式：${modeLabel}｜PDF 上限：${
+      opts.pdfLimit === Infinity ? '全量' : opts.pdfLimit
     }｜並行數：${opts.concurrency}`
   );
 
@@ -623,75 +879,141 @@ async function main() {
   await saveState(state);
 
   // 2. 抓取網站靜態頁面與文章
-  console.log('\n[步驟 1/4] 抓取機構靜態頁面...');
+  console.log('\n[步驟 1/5] 抓取機構靜態頁面...');
   const pages = await fetchWordPressItems({ type: 'page', limit: 100 });
   console.log(`共取得 ${pages.length} 個靜態頁面。`);
 
   let posts = [];
-  if (opts.mode !== 'pages-only' && opts.limit > 0) {
-    console.log('\n[步驟 2/4] 抓取網站文章...');
+  if (opts.mode !== 'pages-only' && opts.mode !== 'pdfs-only' && opts.limit > 0) {
+    console.log('\n[步驟 2/5] 抓取網站文章...');
     posts = await fetchWordPressItems({ type: 'post', limit: opts.limit });
     console.log(`共取得 ${posts.length} 篇文章。`);
   } else {
-    console.log('\n[步驟 2/4] 略過文章抓取（pages-only 模式）。');
+    console.log(`\n[步驟 2/5] 略過文章抓取（${opts.mode} 模式）。`);
   }
 
   // 3. 掃描 custom_docs/
-  console.log('\n[步驟 3/4] 掃描 custom_docs/ 自訂文件...');
-  const customDocs = await collectCustomDocs();
-  console.log(`找到 ${customDocs.length} 份自訂文件。`);
+  let customDocs = [];
+  if (opts.mode !== 'pdfs-only') {
+    console.log('\n[步驟 3/5] 掃描 custom_docs/ 自訂文件...');
+    customDocs = await collectCustomDocs();
+    console.log(`找到 ${customDocs.length} 份自訂文件。`);
+  } else {
+    console.log('\n[步驟 3/5] 略過 custom_docs/（pdfs-only 模式）。');
+  }
 
-  // 4. 增量比對，建立待上傳清單
+  // 4. 掃描資源庫 PDF 頁面（例如「關啟文論性倫理與世界觀資源庫」#24564）
+  let collectedPdfs = [];
+  if (opts.pdfLimit > 0) {
+    console.log('\n[步驟 4/5] 掃描資源庫 PDF 連結...');
+    collectedPdfs = await collectResourcePdfs(pages);
+    console.log(`共找到 ${collectedPdfs.length} 份不重複資源庫 PDF。`);
+  } else {
+    console.log('\n[步驟 4/5] 略過資源庫 PDF 掃描（pdfLimit=0）。');
+  }
+
+  // 5. 增量比對，建立待上傳清單
   const uploadQueue = [];
 
-  for (const page of pages) {
-    const existing = state.pages[page.id];
-    if (opts.force || !existing || existing.modified !== page.modified) {
-      uploadQueue.push({
-        kind: 'page',
-        item: page,
-        existing,
-        label: `頁面 #${page.id}「${page.title}」`,
-      });
+  if (opts.mode !== 'pdfs-only') {
+    for (const page of pages) {
+      const existing = state.pages[page.id];
+      if (opts.force || !existing || existing.modified !== page.modified) {
+        uploadQueue.push({
+          kind: 'page',
+          item: page,
+          existing,
+          label: `頁面 #${page.id}「${page.title}」`,
+        });
+      }
+    }
+
+    for (const post of posts) {
+      const existing = state.posts[post.id];
+      if (opts.force || !existing || existing.modified !== post.modified) {
+        uploadQueue.push({
+          kind: 'post',
+          item: post,
+          existing,
+          label: `文章 #${post.id}「${post.title}」`,
+        });
+      }
+    }
+
+    for (const doc of customDocs) {
+      const existing = state.customDocs[doc.fileName];
+      if (opts.force || !existing || existing.sha256 !== doc.sha256) {
+        uploadQueue.push({
+          kind: 'custom',
+          doc,
+          existing,
+          label: `自訂文件「${doc.fileName}」`,
+        });
+      }
+    }
+
+    // 檢查是否有已被本機移除的 custom_docs 檔案，一併從 Store 清理
+    const localCustomNames = new Set(customDocs.map((d) => d.fileName));
+    for (const [fileName, info] of Object.entries(state.customDocs)) {
+      if (!localCustomNames.has(fileName)) {
+        console.log(`清理已移除的自訂文件：${fileName}`);
+        await deleteDocumentSafely(ai, info.documentName);
+        delete state.customDocs[fileName];
+      }
     }
   }
 
-  for (const post of posts) {
-    const existing = state.posts[post.id];
-    if (opts.force || !existing || existing.modified !== post.modified) {
+  if (opts.pdfLimit > 0 && collectedPdfs.length > 0) {
+    const newPdfs = [];
+    const existingPdfsToProbe = [];
+    for (const pdf of collectedPdfs) {
+      const existing = state.resourcePdfs[pdf.key];
+      if (opts.force || !existing?.documentName) {
+        newPdfs.push({ pdf, existing });
+      } else {
+        existingPdfsToProbe.push(pdf);
+      }
+    }
+
+    let updatedPdfs = [];
+    if (!opts.force && existingPdfsToProbe.length > 0) {
+      console.log(`  正在以 HEAD 檢查 ${existingPdfsToProbe.length} 份已同步 PDF 是否有更新...`);
+      updatedPdfs = await probeExistingPdfs(existingPdfsToProbe, state.resourcePdfs, 12);
+    }
+
+    const pendingPdfs = [...newPdfs, ...updatedPdfs];
+    const selectedPdfs = Number.isFinite(opts.pdfLimit)
+      ? pendingPdfs.slice(0, opts.pdfLimit)
+      : pendingPdfs;
+
+    console.log(
+      `  資源庫 PDF 增量結果：新增 ${newPdfs.length}｜疑有更新 ${updatedPdfs.length}｜本次排入 ${selectedPdfs.length} 份。`
+    );
+
+    for (const { pdf, existing } of selectedPdfs) {
       uploadQueue.push({
-        kind: 'post',
-        item: post,
+        kind: 'resource_pdf',
+        pdf,
         existing,
-        label: `文章 #${post.id}「${post.title}」`,
+        label: `資源庫 PDF「${truncateUtf8Bytes(pdf.title, 72)}」`,
       });
     }
-  }
 
-  for (const doc of customDocs) {
-    const existing = state.customDocs[doc.fileName];
-    if (opts.force || !existing || existing.sha256 !== doc.sha256) {
-      uploadQueue.push({
-        kind: 'custom',
-        doc,
-        existing,
-        label: `自訂文件「${doc.fileName}」`,
-      });
-    }
-  }
-
-  // 檢查是否有已被本機移除的 custom_docs 檔案，一併從 Store 清理
-  const localCustomNames = new Set(customDocs.map((d) => d.fileName));
-  for (const [fileName, info] of Object.entries(state.customDocs)) {
-    if (!localCustomNames.has(fileName)) {
-      console.log(`清理已移除的自訂文件：${fileName}`);
-      await deleteDocumentSafely(ai, info.documentName);
-      delete state.customDocs[fileName];
+    // 僅在全量掃描且回傳筆數正常（>=10）時清理已從資源庫移除的舊 PDF
+    if (opts.pdfLimit === Infinity && collectedPdfs.length >= 10) {
+      const livePdfKeys = new Set(collectedPdfs.map((p) => p.key));
+      for (const [key, info] of Object.entries(state.resourcePdfs)) {
+        if (!livePdfKeys.has(key)) {
+          console.log(`清理已從資源庫移除的 PDF：${info?.title || key}`);
+          await deleteDocumentSafely(ai, info?.documentName);
+          delete state.resourcePdfs[key];
+        }
+      }
     }
   }
 
   console.log(
-    `\n[步驟 4/4] 增量比對完成：共需上傳／更新 ${uploadQueue.length} 份文件（其餘已為最新，自動跳過）。`
+    `\n[步驟 5/5] 增量比對完成：共需上傳／更新 ${uploadQueue.length} 份文件（其餘已為最新，自動跳過）。`
   );
 
   if (uploadQueue.length > 0) {
@@ -771,6 +1093,82 @@ async function main() {
             updatedAt: new Date().toISOString(),
           };
           console.log(`${progress} 完成：${task.label}`);
+        } else if (task.kind === 'resource_pdf') {
+          const { pdf, existing } = task;
+          const downloaded = await withRetry(async () => {
+            const res = await fetch(pdf.url, {
+              headers: { 'User-Agent': 'HKSCS-AI-QA-Sync/1.0' },
+              signal: AbortSignal.timeout(30000),
+            });
+            if (!res.ok) {
+              const err = new Error(`下載失敗 HTTP ${res.status} ${res.statusText}`);
+              err.status = res.status;
+              throw err;
+            }
+            const buf = Buffer.from(await res.arrayBuffer());
+            return {
+              buf,
+              etag: (res.headers.get('etag') || '').trim(),
+              lastModified: (res.headers.get('last-modified') || '').trim(),
+              contentLength: String(buf.length),
+            };
+          }, `下載 ${task.label}`);
+
+          if (downloaded.buf.length === 0) {
+            throw new Error(`PDF 檔案為空：${pdf.url}`);
+          }
+          if (downloaded.buf.length > MAX_PDF_BYTES) {
+            throw new Error(
+              `PDF 超過單檔上限 (${(downloaded.buf.length / 1024 / 1024).toFixed(1)} MB > 95 MB)：${pdf.url}`
+            );
+          }
+
+          const sha256 = crypto.createHash('sha256').update(downloaded.buf).digest('hex');
+          if (!opts.force && existing?.documentName && existing.sha256 === sha256) {
+            state.resourcePdfs[pdf.key] = {
+              ...existing,
+              title: pdf.title,
+              section: pdf.section,
+              etag: downloaded.etag || existing.etag || '',
+              lastModified: downloaded.lastModified || existing.lastModified || '',
+              contentLength: downloaded.contentLength,
+              updatedAt: new Date().toISOString(),
+            };
+            console.log(`${progress} 內容未變（略過重傳）：${task.label}`);
+            return;
+          }
+
+          if (existing?.documentName) {
+            await deleteDocumentSafely(ai, existing.documentName);
+          }
+
+          const displayName = buildResourcePdfDisplayName(pdf);
+          const customMetadata = buildResourcePdfMetadata(pdf);
+          const documentName = await uploadFileAndWait(ai, {
+            file: new Blob([downloaded.buf], { type: 'application/pdf' }),
+            storeName,
+            displayName,
+            mimeType: 'application/pdf',
+            customMetadata,
+          });
+
+          state.resourcePdfs[pdf.key] = {
+            type: 'resource_pdf',
+            pageId: pdf.pageId,
+            url: pdf.url,
+            title: pdf.title,
+            section: pdf.section,
+            etag: downloaded.etag,
+            lastModified: downloaded.lastModified,
+            contentLength: downloaded.contentLength,
+            sha256,
+            documentName,
+            displayName,
+            updatedAt: new Date().toISOString(),
+          };
+          console.log(
+            `${progress} 完成 (${(downloaded.buf.length / 1024).toFixed(0)} KB)：${task.label}`
+          );
         }
       },
       async (completed, total) => {
@@ -789,7 +1187,9 @@ async function main() {
     console.log(
       `目前知識庫累計：文章 ${Object.keys(state.posts).length} 篇｜靜態頁面 ${
         Object.keys(state.pages).length
-      } 頁｜自訂文件 ${Object.keys(state.customDocs).length} 份`
+      } 頁｜資源庫 PDF ${Object.keys(state.resourcePdfs).length} 份｜自訂文件 ${
+        Object.keys(state.customDocs).length
+      } 份`
     );
     console.log('========================================');
 
@@ -804,14 +1204,18 @@ async function main() {
     console.log(
       `目前知識庫累計：文章 ${Object.keys(state.posts).length} 篇｜靜態頁面 ${
         Object.keys(state.pages).length
-      } 頁｜自訂文件 ${Object.keys(state.customDocs).length} 份`
+      } 頁｜資源庫 PDF ${Object.keys(state.resourcePdfs).length} 份｜自訂文件 ${
+        Object.keys(state.customDocs).length
+      } 份`
     );
     console.log('========================================');
   }
 }
 
-main().catch((err) => {
-  console.error('\n同步過程發生致命錯誤：', formatErrorDetails(err));
-  console.error(err);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  main().catch((err) => {
+    console.error('\n同步過程發生致命錯誤：', formatErrorDetails(err));
+    console.error(err);
+    process.exit(1);
+  });
+}

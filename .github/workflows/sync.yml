@@ -11,6 +11,16 @@ on:
         required: false
         default: ''
         type: string
+      pdfs_only:
+        description: '僅同步資源庫 PDF（略過一般文章與頁面）'
+        required: false
+        default: false
+        type: boolean
+      pdf_limit:
+        description: '限制本次同步資源庫 PDF 數量（留空則全量增量同步；填 0 可略過 PDF）'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -43,18 +53,34 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           FILE_SEARCH_STORE_DISPLAY_NAME: hkscs-knowledge-base
           SYNC_LIMIT: ${{ inputs.limit }}
+          PDFS_ONLY: ${{ inputs.pdfs_only }}
+          PDF_LIMIT: ${{ inputs.pdf_limit }}
         run: |
-          if [ -n "$SYNC_LIMIT" ]; then
+          ARGS=()
+          if [ "$PDFS_ONLY" = "true" ]; then
+            ARGS+=(--pdfs-only)
+          elif [ -n "$SYNC_LIMIT" ]; then
             if [[ ! "$SYNC_LIMIT" =~ ^[0-9]+$ ]]; then
-              echo "Invalid limit input: must be a positive integer." >&2
+              echo "Invalid limit input: must be a non-negative integer." >&2
               exit 1
             fi
-            node sync/sync.mjs --limit "$SYNC_LIMIT"
+            ARGS+=(--limit "$SYNC_LIMIT")
           else
-            node sync/sync.mjs --all
+            ARGS+=(--all)
           fi
 
+          if [ -n "$PDF_LIMIT" ]; then
+            if [[ ! "$PDF_LIMIT" =~ ^[0-9]+$ ]]; then
+              echo "Invalid pdf_limit input: must be a non-negative integer." >&2
+              exit 1
+            fi
+            ARGS+=(--pdf-limit "$PDF_LIMIT")
+          fi
+
+          node sync/sync.mjs "${ARGS[@]}"
+
       - name: Commit updated sync-state.json
+        if: always()
         run: |
           if [ -n "$(git status --porcelain sync/sync-state.json)" ]; then
             git config user.name "github-actions[bot]"
