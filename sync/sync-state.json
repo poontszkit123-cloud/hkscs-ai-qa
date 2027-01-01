@@ -1,7 +1,7 @@
 {
   "storeName": "fileSearchStores/hkscsknowledgebase-k2ih8zz1xtvg",
   "storeDisplayName": "hkscs-knowledge-base",
-  "lastSyncAt": "2026-12-31T13:43:43.023Z",
+  "lastSyncAt": "2027-01-01T01:04:16.319Z",
   "posts": {
     "13": {
       "type": "post",
@@ -14573,8 +14573,8 @@
     },
     "22280": {
       "type": "post",
-      "modified": "2026-03-24T17:40:10+08:00",
-      "documentName": "fileSearchStores/hkscsknowledgebase-k2ih8zz1xtvg/documents/post22280-httpsblogscsorghk-qseii9tyzhjn",
+      "modified": "2026-12-31T11:23:44+08:00",
+      "documentName": "fileSearchStores/hkscsknowledgebase-k2ih8zz1xtvg/documents/post22280-httpsblogscsorghk-khwg9tyav7x3",
       "title": "為何反代孕？一個兒童權利、女性主義與成人中心主義的反省",
       "url": "https://blog.scs.org.hk/2026/02/02/%e7%82%ba%e4%bd%95%e5%8f%8d%e4%bb%a3%e5%ad%95%ef%bc%9f%e4%b8%80%e5%80%8b%e5%85%92%e7%ab%a5%e6%ac%8a%e5%88%a9%e3%80%81%e5%a5%b3%e6%80%a7%e4%b8%bb%e7%be%a9%e8%88%87%e6%88%90%e4%ba%ba%e4%b8%ad%e5%bf%83/",
       "displayName": "post-22280 | 為何反代孕？一個兒童權利、女性主義與成人中心主義的反省 | https://blog.scs.org.hk/2026/02/02/為何反代孕？一個兒童權利、女性主義與成人中心/"
@@ -21699,6 +21699,26 @@
       "documentName": "fileSearchStores/hkscsknowledgebase-k2ih8zz1xtvg/documents/post24564-httpsblogscsorghk-712dj1zpks3g",
       "displayName": "post-24564 | 大衛城中心_校園貞潔運動 情色解碼課程（教會力堵情慾破… | https://blog.scs.org.hk/wp-content/uploads/2026/08/大衛城中心_校園貞潔運動-情色解碼課程（教會力堵情慾破口）2007.pdf",
       "updatedAt": "2026-12-31T12:50:22.738Z"
+    },
+    "e18ffc938ac91cac": {
+      "type": "resource_pdf",
+      "format": "markdown",
+      "extractMethod": "digital-text",
+      "pageCount": 3,
+      "mdBytes": 4864,
+      "rawPdfBytes": 34686,
+      "ocrModel": null,
+      "pageId": "24564",
+      "url": "https://blog.scs.org.hk/wp-content/uploads/2026/08/KKM_Charismatic-Movement%E6%AD%A3%E9%AB%94%E5%AD%97%E7%89%88.pdf",
+      "title": "KKM_Charismatic Movement正體字版",
+      "section": "Theological & Philosophical Issues 神學與哲學議題",
+      "etag": "\"6a82ae6d-877e\"",
+      "lastModified": "Mon, 17 Aug 2026 06:47:09 GMT",
+      "contentLength": "34686",
+      "sha256": "d660d3dbdc7b95150ab57d642c9c7627e1edd138d55ad86141848ed4921c7a65",
+      "documentName": "fileSearchStores/hkscsknowledgebase-k2ih8zz1xtvg/documents/post24564-kkmcharismatic-mo-jrmtk24fy9ut",
+      "displayName": "post-24564 | KKM_Charismatic Movement正體字版 | https://blog.scs.org.hk/wp-content/uploads/2026/08/KKM_Charismatic-Movement正體字版.pdf",
+      "updatedAt": "2027-01-01T01:04:16.318Z"
     }
   }
 }
