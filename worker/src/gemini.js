@@ -276,7 +276,8 @@ export function parseAndStripMeta(rawText) {
 
 /**
  * 按問題性質動態決定 File Search metadataFilter：
- * - 當問題明確查詢學會聯絡、奉獻、邀約講座／聚會、關於我們、出版年報等機構資訊時，限定 doc_type="page"
+ * - 當問題明確查詢學會聯絡、奉獻、邀約講座／聚會、關於我們等機構資訊時，限定 doc_type="page"
+ * - 不將「年報／出版刊物／性文化通訊」限定為靜態頁，確保能直接檢索已入庫的對應 PDF 內文
  * - 同時避開研究調查、性教育或個人困擾查詢，以免誤過濾一般文章
  */
 export function resolveMetadataFilter(message) {
@@ -284,7 +285,7 @@ export function resolveMetadataFilter(message) {
   if (!text) return '';
 
   const isStaticPageIntent =
-    /(?:聯絡|聯繫|地址|辦公時間|電話|WhatsApp|電郵|email|奉獻|捐款|捐助|銀行戶口|轉數快|FPS|支持你們|支持學會|支持香港性文化學會|邀約|邀請.{0,10}(?:講座|聚會|主領|分享|演講)|關於我們|學會簡介|成立年份|主席的話|年報|出版刊物|性文化通訊)/i.test(
+    /(?:聯絡|聯繫|地址|辦公時間|電話|WhatsApp|電郵|email|奉獻|捐款|捐助|銀行戶口|轉數快|FPS|支持你們|支持學會|支持香港性文化學會|邀約|邀請.{0,10}(?:講座|聚會|主領|分享|演講)|關於我們|學會簡介|成立年份|主席的話)/i.test(
       text
     );
   const hasArticleOrSupportIntent =
