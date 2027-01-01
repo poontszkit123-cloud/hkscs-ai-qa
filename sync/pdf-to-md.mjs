@@ -301,16 +301,21 @@ export function buildResourcePdfMarkdown({ pdfMeta, bodyMarkdown, extractMethod,
   const yearMatch = String(pdfMeta?.dateHint || '').match(/^(\d{4})/);
   const yearLabel = yearMatch ? yearMatch[1] : '未知';
   const safeBody = String(bodyMarkdown || '').trim();
+  const typeLabel = pdfMeta?.typeLabel || '關啟文資源庫 PDF';
+  const authorLabel =
+    pdfMeta?.authorLabel || '關啟文（香港性文化學會・關啟文論性倫理與世界觀資源庫）';
+  const homeLabel = pdfMeta?.homeLabel || '資源庫主頁';
+  const libraryUrl = pdfMeta?.libraryUrl || RESOURCE_LIBRARY_HOME;
 
   return [
     `# ${pdfMeta.title}`,
-    `- 類型：關啟文資源庫 PDF（${methodLabel}）`,
-    '- 作者／來源：關啟文（香港性文化學會・關啟文論性倫理與世界觀資源庫）',
+    `- 類型：${typeLabel}（${methodLabel}）`,
+    `- 作者／來源：${authorLabel}`,
     `- 主題分類：${pdfMeta.section || pdfMeta.sourceLabel || '資源庫'}`,
     `- 參考年份：${yearLabel}`,
     `- 頁數：${pageCount > 0 ? `${pageCount} 頁` : '未知'}`,
     `- 原文網址：${pdfMeta.url}`,
-    `- 資源庫主頁：${RESOURCE_LIBRARY_HOME}`,
+    `- ${homeLabel}：${libraryUrl}`,
     '',
     safeBody || '（此文件未能萃取出文字內容，請點擊原文網址查閱原版 PDF。）',
     '',

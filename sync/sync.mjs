@@ -40,8 +40,92 @@ const RESOURCE_PDF_PAGES = [
     pageId: '24564',
     label: '關啟文論性倫理與世界觀資源庫',
     url: 'https://blog.scs.org.hk/%e9%97%9c%e5%95%9f%e6%96%87%e8%ab%96%e6%80%a7%e5%80%ab%e7%90%86%e8%88%87%e4%b8%96%e7%95%8c%e8%a7%80/',
+    titleStrategy: 'link',
+    typeLabel: '關啟文資源庫 PDF',
+    authorLabel: '關啟文（香港性文化學會・關啟文論性倫理與世界觀資源庫）',
+    homeLabel: '資源庫主頁',
+  },
+  {
+    pageId: '15571',
+    label: '出版刊物',
+    url: 'https://blog.scs.org.hk/%e5%87%ba%e7%89%88%e5%88%8a%e7%89%a9/',
+    titleStrategy: 'publication',
+    skipFormPdfs: true,
+    typeLabel: '香港性文化學會出版刊物 PDF',
+    authorLabel: '香港性文化學會・出版刊物',
+    homeLabel: '來源頁面',
+  },
+  {
+    pageId: '15666',
+    label: '性文化通訊及年報',
+    url: 'https://blog.scs.org.hk/%e6%80%a7%e6%96%87%e5%8c%96%e9%80%9a%e8%a8%8a/',
+    titleStrategy: 'table',
+    typeLabel: '香港性文化學會通訊及年報 PDF',
+    authorLabel: '香港性文化學會・性文化通訊及年報',
+    homeLabel: '來源頁面',
   },
 ];
+
+const GENERIC_PDF_LINK_TEXT =
+  /^(?:開啟|下載|下載\s*PDF(?:版)?|PDF\s*下載|PDF|電子版|電子版本|按此閱讀|閱讀|閱讀電子書|索取|按此下載)$/i;
+
+function isFormPdfUrl(pathname) {
+  let decoded = pathname;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    decoded = pathname;
+  }
+  const base = path.posix.basename(decoded);
+  return /(?:^|[_-\s]|小冊子)form\.pdf$/i.test(base) || /申請表.*\.pdf$/i.test(base);
+}
+
+function parseDmyDateToYmd(raw) {
+  const m = String(raw || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (!m) return '';
+  const dd = m[1].padStart(2, '0');
+  const mm = m[2].padStart(2, '0');
+  return `${m[3]}-${mm}-${dd}`;
+}
+
+function extractPublicationTitle($, el, rawLinkText, decodedFileName) {
+  const cleanedLink = decodeHtmlEntities(rawLinkText).replace(/^按此閱讀\s*/, '').trim();
+  if (cleanedLink && !GENERIC_PDF_LINK_TEXT.test(cleanedLink)) {
+    return cleanedLink;
+  }
+
+  let container = $(el).closest('tr, p, li, div');
+  let ctxText = '';
+  for (let depth = 0; depth < 3 && container.length && container.attr('id') !== '__res_root__'; depth += 1) {
+    ctxText = container.text().replace(/\s+/g, ' ').trim();
+    if (ctxText.length >= 10 && !GENERIC_PDF_LINK_TEXT.test(ctxText)) {
+      break;
+    }
+    container = container.parent();
+  }
+
+  if (ctxText) {
+    const bookMatch = ctxText.match(/《([^》]{2,80})》/);
+    if (bookMatch && bookMatch.index <= 20) return bookMatch[1].trim();
+    const articleMatch = ctxText.match(/〈([^〉]{2,80})〉/);
+    if (articleMatch && articleMatch.index <= 20) return articleMatch[1].trim();
+    const bracketMatch = ctxText.match(/【([^】]{4,80})】/);
+    if (bracketMatch && bracketMatch.index <= 12) {
+      const inner = bracketMatch[1].replace(/^歡迎索取\s*/, '').trim();
+      if (inner && !/香港性文化學會特輯/.test(inner)) return inner;
+    }
+    const stripped = ctxText
+      .replace(/^歡迎索取\s*/, '')
+      .replace(/^香港性文化學會特輯[：:\s]*/, '')
+      .replace(/大量存貨.*|（?下載\s*PDF(?:版)?）?|下載索取申請表.*|電子版(?:本)?|閱讀電子書/g, '')
+      .trim();
+    if (stripped.length >= 4 && stripped.length <= 80 && !/美國最高法院/.test(decodedFileName)) {
+      return stripped.slice(0, 60).trim();
+    }
+  }
+
+  return decodedFileName || '香港性文化學會出版刊物';
+}
 
 function parseArgs(argv) {
   const opts = {
@@ -731,22 +815,62 @@ export async function collectResourcePdfs(pages = []) {
           decodedFileName = path.posix.basename(parsedUrl.pathname).replace(/\.pdf$/i, '');
         }
 
-        const title = decodeHtmlEntities($(el).text()) || decodedFileName || '資源庫 PDF';
-        const yearMatch = title.match(/\b((?:19|20)\d{2})\b/);
-        const urlDateMatch = fullUrl.match(/\/((?:19|20)\d{2})\/(\d{2})\//);
-        const dateHint = yearMatch
-          ? `${yearMatch[1]}-01-01`
-          : urlDateMatch
-            ? `${urlDateMatch[1]}-${urlDateMatch[2]}-01`
-            : '';
+        if (target.skipFormPdfs && isFormPdfUrl(parsedUrl.pathname)) {
+          return;
+        }
+
+        const rawLinkText = $(el).text().replace(/\s+/g, ' ').trim();
+        let title = decodeHtmlEntities(rawLinkText) || decodedFileName || '資源庫 PDF';
+        let section = currentSection || target.label;
+        let dateHint = '';
+
+        if (target.titleStrategy === 'table') {
+          const cells = $(el)
+            .closest('tr')
+            .find('td')
+            .map((_, td) => $(td).text().replace(/\s+/g, ' ').trim())
+            .get();
+          const rowTitle = decodeHtmlEntities(cells[0] || '');
+          if (rowTitle && !GENERIC_PDF_LINK_TEXT.test(rowTitle)) {
+            title = rowTitle;
+          } else {
+            title = decodedFileName || title;
+          }
+          if (/年報|年度報告/.test(title)) section = '年報';
+          else if (/通訊/.test(title)) section = '性文化通訊';
+          for (const cell of cells.slice(1)) {
+            const parsedDate = parseDmyDateToYmd(cell);
+            if (parsedDate) {
+              dateHint = parsedDate;
+              break;
+            }
+          }
+        } else if (target.titleStrategy === 'publication') {
+          title = extractPublicationTitle($, el, rawLinkText, decodedFileName);
+          section = '出版刊物';
+        }
+
+        if (!dateHint) {
+          const yearMatch = title.match(/\b((?:19|20)\d{2})\b/);
+          const urlDateMatch = fullUrl.match(/\/((?:19|20)\d{2})\/(\d{2})\//);
+          dateHint = yearMatch
+            ? `${yearMatch[1]}-01-01`
+            : urlDateMatch
+              ? `${urlDateMatch[1]}-${urlDateMatch[2]}-01`
+              : '';
+        }
 
         const key = crypto.createHash('sha256').update(fullUrl).digest('hex').slice(0, 16);
         byUrl.set(fullUrl, {
           key,
           pageId: target.pageId,
           sourceLabel: target.label,
+          typeLabel: target.typeLabel,
+          authorLabel: target.authorLabel,
+          homeLabel: target.homeLabel,
+          libraryUrl: target.url,
           title,
-          section: currentSection || target.label,
+          section,
           url: fullUrl,
           dateHint,
         });
@@ -1227,24 +1351,48 @@ async function main() {
             return;
           }
           const { pdf, existing } = task;
-          const downloaded = await withRetry(async () => {
-            const res = await fetch(pdf.url, {
-              headers: { 'User-Agent': 'HKSCS-AI-QA-Sync/1.0' },
-              signal: AbortSignal.timeout(30000),
-            });
-            if (!res.ok) {
-              const err = new Error(`下載失敗 HTTP ${res.status} ${res.statusText}`);
-              err.status = res.status;
-              throw err;
+          let pdfHost = '';
+          try {
+            pdfHost = new URL(pdf.url).hostname.toLowerCase();
+          } catch {
+            pdfHost = '';
+          }
+          const isLegacyHost = Boolean(pdfHost && pdfHost !== WPCOM_SITE);
+
+          let downloaded;
+          try {
+            downloaded = await withRetry(
+              async () => {
+                const res = await fetch(pdf.url, {
+                  headers: { 'User-Agent': 'HKSCS-AI-QA-Sync/1.0' },
+                  signal: AbortSignal.timeout(isLegacyHost ? 12000 : 30000),
+                });
+                if (!res.ok) {
+                  const err = new Error(`下載失敗 HTTP ${res.status} ${res.statusText}`);
+                  err.status = res.status;
+                  throw err;
+                }
+                const buf = Buffer.from(await res.arrayBuffer());
+                return {
+                  buf,
+                  etag: (res.headers.get('etag') || '').trim(),
+                  lastModified: (res.headers.get('last-modified') || '').trim(),
+                  contentLength: String(buf.length),
+                };
+              },
+              `下載 ${task.label}`,
+              isLegacyHost ? 1 : 4
+            );
+          } catch (err) {
+            const status = Number(err?.status || err?.code);
+            if (isLegacyHost || status === 404 || status === 410) {
+              console.warn(
+                `${progress} [略過失效連結] ${task.label}（${pdf.url}）：${err?.message || err}`
+              );
+              return;
             }
-            const buf = Buffer.from(await res.arrayBuffer());
-            return {
-              buf,
-              etag: (res.headers.get('etag') || '').trim(),
-              lastModified: (res.headers.get('last-modified') || '').trim(),
-              contentLength: String(buf.length),
-            };
-          }, `下載 ${task.label}`);
+            throw err;
+          }
 
           if (downloaded.buf.length === 0) {
             throw new Error(`PDF 檔案為空：${pdf.url}`);
