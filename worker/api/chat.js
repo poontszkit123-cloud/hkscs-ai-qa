@@ -28,8 +28,8 @@ import {
 } from '../src/supabase.js';
 import {
   createFeedbackToken,
+  getActiveStaffSession,
   getOrIssueVisitorId,
-  getStaffSession,
   TIER_CONFIG,
 } from '../src/tier-auth.js';
 
@@ -119,7 +119,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  const staffSession = getStaffSession(req);
+  const staffSession = await getActiveStaffSession(req);
   const userTier = staffSession ? 'staff' : 'public';
   const tierCfg = TIER_CONFIG[userTier];
 

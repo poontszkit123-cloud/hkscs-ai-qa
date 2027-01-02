@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { parseCookies } from './admin-auth.js';
+import { getAdminSecurityState } from './supabase.js';
 
 export const STAFF_COOKIE_NAME = 'hkscs_staff_tier';
 export const STAFF_COOKIE_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 日
@@ -103,11 +104,17 @@ export function verifyStaffAccessKey(inputKey) {
   return matched || { valid: false };
 }
 
-export function createStaffToken({ keyId, label }, ttlSeconds = STAFF_COOKIE_TTL_SECONDS) {
+export function createStaffToken(
+  { keyId, label, adminSessionVersion = null },
+  ttlSeconds = STAFF_COOKIE_TTL_SECONDS
+) {
   const payload = {
     kid: String(keyId || ''),
     lbl: String(label || '同工').slice(0, 32),
     exp: Date.now() + ttlSeconds * 1000,
+    ...(Number.isInteger(adminSessionVersion) && adminSessionVersion > 0
+      ? { asv: adminSessionVersion }
+      : {}),
     v: 1,
   };
   const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -148,6 +155,8 @@ export function verifyStaffToken(token) {
       tier: 'staff',
       keyId: active.keyId,
       label: active.label,
+      adminSessionVersion:
+        Number.isInteger(payload.asv) && payload.asv > 0 ? payload.asv : null,
     };
   } catch {
     return null;
@@ -160,14 +169,33 @@ export function getStaffSession(req) {
   return verifyStaffToken(token);
 }
 
+/**
+ * 檢查有效的同工 Session：若該 Cookie 由 /admin 一鍵進入簽發（含 adminSessionVersion），
+ * 會即時比對 admin_security_state.session_version，確保「強制踢出全部裝置」同步撤銷。
+ */
+export async function getActiveStaffSession(req) {
+  const session = getStaffSession(req);
+  if (!session) return null;
+  if (session.adminSessionVersion !== null) {
+    const state = await getAdminSecurityState({
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    });
+    if (!state.ok || session.adminSessionVersion !== state.sessionVersion) {
+      return null;
+    }
+  }
+  return session;
+}
+
 export function setStaffSessionCookie(
   req,
   res,
-  { keyId, label },
+  { keyId, label, adminSessionVersion = null },
   ttlSeconds = STAFF_COOKIE_TTL_SECONDS
 ) {
   const ttl = Math.max(60, Math.floor(Number(ttlSeconds) || STAFF_COOKIE_TTL_SECONDS));
-  const token = createStaffToken({ keyId, label }, ttl);
+  const token = createStaffToken({ keyId, label, adminSessionVersion }, ttl);
   const parts = [
     `${STAFF_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'HttpOnly',

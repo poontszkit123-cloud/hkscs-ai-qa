@@ -4,8 +4,8 @@ import { checkRateLimit, getClientIp } from '../../src/rate-limit.js';
 import { getDailyUsageCounts, getHktDateString } from '../../src/supabase.js';
 import {
   clearStaffSessionCookie,
+  getActiveStaffSession,
   getOrIssueVisitorId,
-  getStaffSession,
   setStaffSessionCookie,
   TIER_CONFIG,
   verifyStaffAccessKey,
@@ -66,7 +66,7 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'GET') {
-    const staffSession = getStaffSession(req);
+    const staffSession = await getActiveStaffSession(req);
     const quota = await buildQuotaPayload({ req, res, staffSession });
     res.status(200).json(quota);
     return;

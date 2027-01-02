@@ -1,7 +1,24 @@
+import { waitUntil } from '@vercel/functions';
 import ExcelJS from 'exceljs';
-import { requireAdminAuth } from '../../src/admin-auth.js';
-import { checkBurstRateLimit } from '../../src/rate-limit.js';
-import { queryAllQaLogsForExport } from '../../src/supabase.js';
+import { hashClientIp, requireAdminAuthAsync } from '../../src/admin-auth.js';
+import { estimateTokenCost } from '../../src/pricing.js';
+import { checkBurstRateLimit, getClientIp } from '../../src/rate-limit.js';
+import {
+  logAdminAuditEvent,
+  normalizeFilterList,
+  queryAllQaLogsForExport,
+  resolveMonthDateRange,
+} from '../../src/supabase.js';
+
+function scheduleAudit(promise) {
+  try {
+    if (typeof waitUntil === 'function') {
+      waitUntil(promise);
+      return;
+    }
+  } catch {}
+  promise.catch(() => {});
+}
 
 function formatHktDateTime(isoString) {
   if (!isoString) return '';
@@ -82,7 +99,7 @@ export function sanitizeExcelCell(value) {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
-  if (!requireAdminAuth(req, res)) {
+  if (!(await requireAdminAuthAsync(req, res))) {
     return;
   }
 
@@ -107,16 +124,29 @@ export default async function handler(req, res) {
   const q = typeof req.query?.q === 'string' ? req.query.q : '';
   const from = typeof req.query?.from === 'string' ? req.query.from : '';
   const to = typeof req.query?.to === 'string' ? req.query.to : '';
+  const month = typeof req.query?.month === 'string' ? req.query.month : '';
   const filter = typeof req.query?.filter === 'string' ? req.query.filter : 'all';
+  const filtersRaw = req.query?.filters ?? '';
+  const match =
+    typeof req.query?.match === 'string' && req.query.match.trim().toLowerCase() === 'or'
+      ? 'or'
+      : 'and';
+  const activeFilters = normalizeFilterList(filtersRaw, filter);
+  const monthRange = resolveMonthDateRange(month);
+  const safeFrom = /^\d{4}-\d{2}-\d{2}$/.test(from.trim()) ? from.trim() : '';
+  const safeTo = /^\d{4}-\d{2}-\d{2}$/.test(to.trim()) ? to.trim() : '';
 
   try {
     const rows = await queryAllQaLogsForExport({
       supabaseUrl,
       serviceRoleKey,
       q,
-      from,
-      to,
+      from: safeFrom,
+      to: safeTo,
+      month: monthRange ? month.trim() : '',
       filter,
+      filters: activeFilters,
+      match,
       maxRows: 5000,
     });
 
@@ -144,6 +174,7 @@ export default async function handler(req, res) {
       { header: '提問來源', key: 'question_source', width: 12 },
       { header: '輸入 Tokens', key: 'input_tokens', width: 13 },
       { header: '輸出 Tokens', key: 'output_tokens', width: 13 },
+      { header: '估算費用 (HKD)', key: 'est_cost_hkd', width: 15 },
       { header: '使用模型', key: 'model_used', width: 24 },
     ];
 
@@ -160,6 +191,13 @@ export default async function handler(req, res) {
     });
 
     for (const r of rows) {
+      const inpTok = Math.max(0, Number(r.input_tokens) || 0);
+      const outTok = Math.max(0, Number(r.output_tokens) || 0);
+      const cost = estimateTokenCost({
+        inputTokens: inpTok,
+        outputTokens: outTok,
+        model: r.model_used || '',
+      });
       const added = sheet.addRow({
         created_at: formatHktDateTime(r.created_at),
         session_id: sanitizeExcelCell(r.session_id || ''),
@@ -174,27 +212,61 @@ export default async function handler(req, res) {
         feedback: formatFeedback(r.feedback),
         user_tier: r.user_tier === 'staff' ? '同工' : '公眾',
         question_source: formatQuestionSource(r.question_source),
-        input_tokens: Math.max(0, Number(r.input_tokens) || 0),
-        output_tokens: Math.max(0, Number(r.output_tokens) || 0),
+        input_tokens: inpTok,
+        output_tokens: outTok,
+        est_cost_hkd: Number(cost.hkd.toFixed(6)),
         model_used: sanitizeExcelCell(r.model_used || ''),
       });
       added.eachCell((cell, colNumber) => {
         cell.font = { name: 'Microsoft JhengHei', size: 10.5 };
         cell.alignment = {
           vertical: 'top',
-          horizontal: [3, 4, 8, 9, 10, 11, 12, 13, 14, 15].includes(colNumber) ? 'center' : 'left',
+          horizontal: [3, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(colNumber) ? 'center' : 'left',
           wrapText: true,
         };
+        if (colNumber === 16) {
+          cell.numFmt = '#,##0.0000';
+        }
       });
     }
 
     sheet.autoFilter = {
       from: 'A1',
-      to: 'P1',
+      to: 'Q1',
     };
 
     const buffer = await workbook.xlsx.writeBuffer();
-    const filename = `hkscs-qa-logs-${getHktDateStamp()}.xlsx`;
+    let filenameBase = `hkscs-qa-logs-${getHktDateStamp()}.xlsx`;
+    if (monthRange) {
+      filenameBase = `hkscs-qa-logs-${month.trim()}.xlsx`;
+    } else if (safeFrom && safeTo) {
+      filenameBase = `hkscs-qa-logs-${safeFrom}_to_${safeTo}.xlsx`;
+    } else if (safeFrom) {
+      filenameBase = `hkscs-qa-logs-from-${safeFrom}.xlsx`;
+    } else if (safeTo) {
+      filenameBase = `hkscs-qa-logs-to-${safeTo}.xlsx`;
+    }
+    const filename = filenameBase.replace(/[^A-Za-z0-9._-]/g, '');
+
+    scheduleAudit(
+      logAdminAuditEvent({
+        supabaseUrl,
+        serviceRoleKey,
+        action: 'export_excel',
+        status: 'success',
+        ipHash: hashClientIp(getClientIp(req)),
+        detail: {
+          filter: activeFilters.length === 1 ? activeFilters[0] : activeFilters.length > 1 ? 'multi' : 'all',
+          filters: activeFilters,
+          match,
+          month: monthRange ? month.trim() : null,
+          from: safeFrom || null,
+          to: safeTo || null,
+          hasKeyword: Boolean(q.trim()),
+          rowCount: rows.length,
+        },
+      })
+    );
 
     res.setHeader(
       'Content-Type',

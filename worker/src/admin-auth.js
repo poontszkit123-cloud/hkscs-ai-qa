@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { getRequestOrigin } from './http.js';
+import { getAdminSecurityState } from './supabase.js';
 
 export const ADMIN_COOKIE_NAME = 'hkscs_admin_session';
 export const ADMIN_SECURE_COOKIE_NAME = '__Host-hkscs_admin_session';
@@ -55,12 +56,16 @@ export function verifyAdminPassword(inputPassword) {
 }
 
 /**
- * 產生 HMAC-SHA256 簽章的 Session Token（預設有效期 8 小時）
+ * 產生 HMAC-SHA256 簽章的 Session Token（含 sessionVersion，預設有效期 8 小時）
  */
-export function createSessionToken(ttlSeconds = ADMIN_SESSION_TTL_SECONDS) {
+export function createSessionToken(
+  ttlSeconds = ADMIN_SESSION_TTL_SECONDS,
+  { sessionVersion = 1 } = {}
+) {
   const payload = {
     exp: Date.now() + ttlSeconds * 1000,
-    v: 1,
+    sv: Math.max(1, Math.floor(Number(sessionVersion) || 1)),
+    v: 2,
   };
   const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
@@ -71,15 +76,15 @@ export function createSessionToken(ttlSeconds = ADMIN_SESSION_TTL_SECONDS) {
 }
 
 /**
- * 驗證 Session Token 簽章與過期時間
+ * 驗證 Session Token 簽章與過期時間，成功時回傳解析後的 payload（含 sv）
  */
-export function verifySessionToken(token) {
+export function parseVerifiedSessionToken(token) {
   if (!process.env.ADMIN_PASSWORD || typeof token !== 'string') {
-    return false;
+    return null;
   }
   const dotIdx = token.indexOf('.');
   if (dotIdx <= 0 || dotIdx === token.length - 1) {
-    return false;
+    return null;
   }
   const payloadB64 = token.slice(0, dotIdx);
   const sigB64 = token.slice(dotIdx + 1);
@@ -91,19 +96,29 @@ export function verifySessionToken(token) {
       .digest();
     const providedSig = Buffer.from(sigB64, 'base64url');
     if (expectedSig.length !== providedSig.length) {
-      return false;
+      return null;
     }
     if (!crypto.timingSafeEqual(expectedSig, providedSig)) {
-      return false;
+      return null;
     }
     const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
-    if (!payload || typeof payload.exp !== 'number') {
-      return false;
+    if (!payload || typeof payload.exp !== 'number' || Date.now() >= payload.exp) {
+      return null;
     }
-    return Date.now() < payload.exp;
+    return {
+      exp: payload.exp,
+      sv: Math.max(1, Math.floor(Number(payload.sv) || 1)),
+    };
   } catch {
-    return false;
+    return null;
   }
+}
+
+/**
+ * 驗證 Session Token 簽章與過期時間（純同步檢查）
+ */
+export function verifySessionToken(token) {
+  return Boolean(parseVerifiedSessionToken(token));
 }
 
 export function parseCookies(req) {
@@ -159,8 +174,8 @@ export function verifyAdminSameOrigin(req, { requireHeader = true } = {}) {
   return !requireHeader;
 }
 
-export function setAdminSessionCookie(req, res) {
-  const token = createSessionToken(ADMIN_SESSION_TTL_SECONDS);
+export function setAdminSessionCookie(req, res, { sessionVersion = 1 } = {}) {
+  const token = createSessionToken(ADMIN_SESSION_TTL_SECONDS, { sessionVersion });
   const secure = isSecureRequest(req);
   const cookieName = secure ? ADMIN_SECURE_COOKIE_NAME : ADMIN_COOKIE_NAME;
   const parts = [
@@ -195,21 +210,53 @@ export function clearAdminSessionCookie(req, res) {
   appendCookieHeader(res, cookiesToClear);
 }
 
-export function isAdminAuthenticated(req) {
+export function getAdminSessionPayload(req) {
   const cookies = parseCookies(req);
   const secureToken = cookies[ADMIN_SECURE_COOKIE_NAME];
-  if (secureToken && verifySessionToken(secureToken)) {
-    return true;
+  if (secureToken) {
+    const parsed = parseVerifiedSessionToken(secureToken);
+    if (parsed) return parsed;
   }
   if (!isSecureRequest(req)) {
     const devToken = cookies[ADMIN_COOKIE_NAME];
-    return verifySessionToken(devToken);
+    return parseVerifiedSessionToken(devToken);
   }
-  return false;
+  return null;
+}
+
+export function isAdminAuthenticated(req) {
+  return Boolean(getAdminSessionPayload(req));
 }
 
 /**
- * 中介驗證：未登入或 Cookie 無效時一律回傳 401 並回傳 false
+ * 完整非同步驗證：同時核對 Cookie 簽章／效期與資料庫目前 session_version（支援即時強制踢出全部裝置，Fail-Closed）
+ */
+export async function isAdminAuthenticatedAsync(req) {
+  const payload = getAdminSessionPayload(req);
+  if (!payload) return false;
+
+  const state = await getAdminSecurityState({
+    supabaseUrl: process.env.SUPABASE_URL || '',
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  });
+  if (!state.ok) return false;
+  return payload.sv === state.sessionVersion;
+}
+
+/**
+ * 中介驗證（非同步版本）：核對簽章與 session_version，失效時回傳 401
+ */
+export async function requireAdminAuthAsync(req, res) {
+  const ok = await isAdminAuthenticatedAsync(req);
+  if (!ok) {
+    res.status(401).json({ error: '未登入、登入已逾時或已被強制登出，請重新登入。' });
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 中介驗證（同步相容版本）：未登入或 Cookie 無效時一律回傳 401 並回傳 false
  */
 export function requireAdminAuth(req, res) {
   if (!isAdminAuthenticated(req)) {

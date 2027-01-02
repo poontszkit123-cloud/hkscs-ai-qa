@@ -319,10 +319,93 @@ function parseContentRangeCount(contentRange) {
   return m ? Number(m[1]) : 0;
 }
 
+const QA_FILTER_EXPRESSIONS = {
+  personal: 'is_personal.eq.true',
+  handoff: 'handoff_triggered.eq.true',
+  guardrail: 'guardrail_flag.in.(off_topic,injection_attempt)',
+  public: 'user_tier.eq.public',
+  staff: 'user_tier.eq.staff',
+  feedback_down: 'feedback.eq.down',
+  feedback_up: 'feedback.eq.up',
+  source_followup: 'question_source.eq.followup',
+  source_starter: 'question_source.eq.starter',
+};
+
+const QA_EXCLUSIVE_DIMENSIONS = [
+  ['public', 'staff'],
+  ['feedback_up', 'feedback_down'],
+  ['source_followup', 'source_starter'],
+];
+
+const QA_SINGLE_FILTER_PARAMS = {
+  personal: ['is_personal', 'eq.true'],
+  handoff: ['handoff_triggered', 'eq.true'],
+  guardrail: ['guardrail_flag', 'in.(off_topic,injection_attempt)'],
+  public: ['user_tier', 'eq.public'],
+  staff: ['user_tier', 'eq.staff'],
+  feedback_down: ['feedback', 'eq.down'],
+  feedback_up: ['feedback', 'eq.up'],
+  source_followup: ['question_source', 'eq.followup'],
+  source_starter: ['question_source', 'eq.starter'],
+};
+
 /**
- * 依據關鍵字、香港日期範圍與快速篩選條件組合 PostgREST 查詢參數
+ * 將前端傳入的多選篩選項目正規化為白名單去重陣列（向後相容單選 filter）
  */
-export function buildQaLogFilterParams({ q = '', from = '', to = '', filter = 'all' } = {}) {
+export function normalizeFilterList(filters, legacyFilter = 'all') {
+  let rawList = [];
+  if (Array.isArray(filters)) {
+    rawList = filters;
+  } else if (typeof filters === 'string' && filters.trim()) {
+    rawList = filters.split(',');
+  }
+
+  const seen = new Set();
+  const normalized = [];
+  for (const item of rawList) {
+    const key = String(item || '').trim().toLowerCase();
+    if (!key || key === 'all' || seen.has(key)) continue;
+    if (!Object.prototype.hasOwnProperty.call(QA_FILTER_EXPRESSIONS, key)) continue;
+    seen.add(key);
+    normalized.push(key);
+  }
+
+  if (normalized.length > 0) return normalized;
+
+  const fallback = String(legacyFilter || '').trim().toLowerCase();
+  if (fallback && fallback !== 'all' && Object.prototype.hasOwnProperty.call(QA_FILTER_EXPRESSIONS, fallback)) {
+    return [fallback];
+  }
+  return [];
+}
+
+/**
+ * 將月份字串（YYYY-MM）換算為精確起訖日期（自動處理 2 月平閏年與大小月）
+ */
+export function resolveMonthDateRange(monthStr) {
+  const m = String(monthStr || '').trim().match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const lastDay = new Date(year, month, 0).getDate();
+  return {
+    from: `${m[1]}-${m[2]}-01`,
+    to: `${m[1]}-${m[2]}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
+/**
+ * 依據關鍵字、香港日期範圍（或月份）與單／多選篩選條件組合 PostgREST 查詢參數
+ */
+export function buildQaLogFilterParams({
+  q = '',
+  from = '',
+  to = '',
+  month = '',
+  filter = 'all',
+  filters = [],
+  match = 'and',
+} = {}) {
   const params = new URLSearchParams();
 
   const keyword = String(q || '')
@@ -335,7 +418,10 @@ export function buildQaLogFilterParams({ q = '', from = '', to = '', filter = 'a
     params.set('question', `ilike.*${keyword}*`);
   }
 
-  const fromDate = String(from || '').trim();
+  const monthRange = resolveMonthDateRange(month);
+  const fromDate = monthRange ? monthRange.from : String(from || '').trim();
+  const toDate = monthRange ? monthRange.to : String(to || '').trim();
+
   if (/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) {
     const startUtc = new Date(`${fromDate}T00:00:00+08:00`);
     if (!Number.isNaN(startUtc.getTime())) {
@@ -343,7 +429,6 @@ export function buildQaLogFilterParams({ q = '', from = '', to = '', filter = 'a
     }
   }
 
-  const toDate = String(to || '').trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(toDate)) {
     const endUtc = new Date(`${toDate}T23:59:59.999+08:00`);
     if (!Number.isNaN(endUtc.getTime())) {
@@ -351,24 +436,41 @@ export function buildQaLogFilterParams({ q = '', from = '', to = '', filter = 'a
     }
   }
 
-  if (filter === 'personal') {
-    params.set('is_personal', 'eq.true');
-  } else if (filter === 'handoff') {
-    params.set('handoff_triggered', 'eq.true');
-  } else if (filter === 'guardrail') {
-    params.set('guardrail_flag', 'in.(off_topic,injection_attempt)');
-  } else if (filter === 'public') {
-    params.set('user_tier', 'eq.public');
-  } else if (filter === 'staff') {
-    params.set('user_tier', 'eq.staff');
-  } else if (filter === 'feedback_down') {
-    params.set('feedback', 'eq.down');
-  } else if (filter === 'feedback_up') {
-    params.set('feedback', 'eq.up');
-  } else if (filter === 'source_followup') {
-    params.set('question_source', 'eq.followup');
-  } else if (filter === 'source_starter') {
-    params.set('question_source', 'eq.starter');
+  const activeFilters = normalizeFilterList(filters, filter);
+  const matchMode = String(match || 'and').trim().toLowerCase() === 'or' ? 'or' : 'and';
+
+  if (activeFilters.length === 1) {
+    const [col, expr] = QA_SINGLE_FILTER_PARAMS[activeFilters[0]];
+    params.set(col, expr);
+  } else if (activeFilters.length > 1) {
+    if (matchMode === 'or') {
+      params.set('or', `(${activeFilters.map((k) => QA_FILTER_EXPRESSIONS[k]).join(',')})`);
+    } else {
+      const remaining = new Set(activeFilters);
+      const clauses = [];
+
+      for (const group of QA_EXCLUSIVE_DIMENSIONS) {
+        const picked = group.filter((k) => remaining.has(k));
+        if (picked.length === 0) continue;
+        for (const k of picked) remaining.delete(k);
+        if (picked.length === 1) {
+          clauses.push(QA_FILTER_EXPRESSIONS[picked[0]]);
+        } else {
+          clauses.push(`or(${picked.map((k) => QA_FILTER_EXPRESSIONS[k]).join(',')})`);
+        }
+      }
+
+      for (const k of remaining) {
+        clauses.push(QA_FILTER_EXPRESSIONS[k]);
+      }
+
+      if (clauses.length === 1) {
+        const picked = activeFilters.map((k) => QA_FILTER_EXPRESSIONS[k]);
+        params.set('or', `(${picked.join(',')})`);
+      } else if (clauses.length > 1) {
+        params.set('and', `(${clauses.join(',')})`);
+      }
+    }
   }
 
   return params;
@@ -439,7 +541,10 @@ export async function queryQaLogs({
   q = '',
   from = '',
   to = '',
+  month = '',
   filter = 'all',
+  filters = [],
+  match = 'and',
   page = 1,
   pageSize = 20,
 }) {
@@ -453,7 +558,7 @@ export async function queryQaLogs({
   const safePage = Math.max(1, Math.floor(Number(page) || 1));
   const offset = (safePage - 1) * safePageSize;
 
-  const params = buildQaLogFilterParams({ q, from, to, filter });
+  const params = buildQaLogFilterParams({ q, from, to, month, filter, filters, match });
   params.set(
     'select',
     'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,feedback,question_source,user_tier,input_tokens,output_tokens,model_used'
@@ -530,7 +635,10 @@ export async function queryAllQaLogsForExport({
   q = '',
   from = '',
   to = '',
+  month = '',
   filter = 'all',
+  filters = [],
+  match = 'and',
   maxRows = 5000,
 }) {
   const base = getBaseUrl(supabaseUrl);
@@ -545,7 +653,7 @@ export async function queryAllQaLogsForExport({
 
   while (results.length < maxRows) {
     const limit = Math.min(batchSize, maxRows - results.length);
-    const params = buildQaLogFilterParams({ q, from, to, filter });
+    const params = buildQaLogFilterParams({ q, from, to, month, filter, filters, match });
     params.set(
       'select',
       'id,created_at,session_id,turn_number,personal_turn_count,question,answer_summary,sources,is_personal,handoff_triggered,guardrail_flag,feedback,question_source,user_tier,input_tokens,output_tokens,model_used'
@@ -713,4 +821,173 @@ export async function clearAdminLoginFailures({ supabaseUrl, serviceRoleKey, ipH
   } catch (err) {
     console.warn('[supabase] clearAdminLoginFailures failed:', err?.message || err);
   }
+}
+
+/**
+ * 讀取後台全域安全狀態（目前 session_version 與最後使用的 TOTP 時段 totp_last_step）。
+ * 已設定 Supabase 但連線失敗時回傳 ok: false（Fail-Closed）。
+ */
+export async function getAdminSecurityState({ supabaseUrl, serviceRoleKey }) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key) {
+    return { ok: true, configured: false, sessionVersion: 1, totpLastStep: 0 };
+  }
+
+  try {
+    const res = await fetch(
+      `${base}/rest/v1/admin_security_state?id=eq.default&select=session_version,totp_last_step&limit=1`,
+      {
+        method: 'GET',
+        headers: buildSupabaseHeaders(key),
+        signal: AbortSignal.timeout(3000),
+      }
+    );
+    if (!res.ok) {
+      console.warn('[supabase] getAdminSecurityState HTTP', res.status);
+      return { ok: false, configured: true, sessionVersion: 0, totpLastStep: 0 };
+    }
+    const rows = await res.json();
+    const row = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+    return {
+      ok: true,
+      configured: true,
+      sessionVersion: Math.max(1, Number(row?.session_version) || 1),
+      totpLastStep: Math.max(0, Number(row?.totp_last_step) || 0),
+    };
+  } catch (err) {
+    console.warn('[supabase] getAdminSecurityState failed:', err?.message || err);
+    return { ok: false, configured: true, sessionVersion: 0, totpLastStep: 0 };
+  }
+}
+
+/**
+ * 原子檢查並推進 totp_last_step（防止同一 6 位數驗證碼在 90 秒視窗內被重放或並發重用）
+ */
+export async function claimAdminTotpStep({ supabaseUrl, serviceRoleKey, step }) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  const safeStep = Math.floor(Number(step) || 0);
+  if (safeStep <= 0) {
+    return { ok: false, accepted: false };
+  }
+  if (!base || !key) {
+    return { ok: true, accepted: true };
+  }
+
+  try {
+    const res = await fetch(
+      `${base}/rest/v1/admin_security_state?id=eq.default&totp_last_step=lt.${encodeURIComponent(String(safeStep))}`,
+      {
+        method: 'PATCH',
+        headers: buildSupabaseHeaders(key, { Prefer: 'return=representation' }),
+        body: JSON.stringify({
+          totp_last_step: safeStep,
+          updated_at: new Date().toISOString(),
+        }),
+        signal: AbortSignal.timeout(3000),
+      }
+    );
+    if (!res.ok) {
+      console.warn('[supabase] claimAdminTotpStep HTTP', res.status);
+      return { ok: false, accepted: false };
+    }
+    const rows = await res.json();
+    return { ok: true, accepted: Array.isArray(rows) && rows.length > 0 };
+  } catch (err) {
+    console.warn('[supabase] claimAdminTotpStep failed:', err?.message || err);
+    return { ok: false, accepted: false };
+  }
+}
+
+/**
+ * 原子遞增 admin_security_state.session_version，即時令所有舊裝置 Session 失效
+ */
+export async function bumpAdminSessionVersion({ supabaseUrl, serviceRoleKey }) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key) {
+    throw new Error('尚未設定 SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY。');
+  }
+
+  const res = await fetch(`${base}/rest/v1/rpc/increment_admin_session_version`, {
+    method: 'POST',
+    headers: buildSupabaseHeaders(key),
+    body: '{}',
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Supabase bumpAdminSessionVersion HTTP ${res.status}: ${errText.slice(0, 200)}`);
+  }
+  const newVersion = await res.json();
+  return Math.max(1, Number(newVersion) || 1);
+}
+
+/**
+ * 寫入同工後台操作稽核日誌（僅存 16 字元加鹽雜湊指紋，不存明文 IP）
+ */
+export async function logAdminAuditEvent({
+  supabaseUrl,
+  serviceRoleKey,
+  action,
+  status = 'success',
+  ipHash = '',
+  detail = {},
+}) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key || !action) return false;
+
+  try {
+    const res = await fetch(`${base}/rest/v1/admin_audit_logs`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(key, { Prefer: 'return=minimal' }),
+      body: JSON.stringify({
+        action: String(action).slice(0, 64),
+        status: String(status || 'success').slice(0, 32),
+        ip_hash: ipHash ? String(ipHash).slice(0, 16) : null,
+        detail: detail && typeof detail === 'object' ? detail : {},
+      }),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) {
+      console.warn('[supabase] logAdminAuditEvent HTTP', res.status);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[supabase] logAdminAuditEvent failed:', err?.message || err);
+    return false;
+  }
+}
+
+/**
+ * 查詢最近同工後台操作稽核日誌（依時間倒序，最多 100 筆）
+ */
+export async function queryAdminAuditLogs({ supabaseUrl, serviceRoleKey, limit = 50 }) {
+  const base = getBaseUrl(supabaseUrl);
+  const key = String(serviceRoleKey || '').trim();
+  if (!base || !key) {
+    throw new Error('尚未設定 SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY。');
+  }
+
+  const safeLimit = Math.min(100, Math.max(1, Math.floor(Number(limit) || 50)));
+  const params = new URLSearchParams({
+    select: 'id,created_at,action,status,ip_hash,detail',
+    order: 'created_at.desc',
+    limit: String(safeLimit),
+  });
+
+  const res = await fetch(`${base}/rest/v1/admin_audit_logs?${params.toString()}`, {
+    method: 'GET',
+    headers: buildSupabaseHeaders(key),
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Supabase audit query HTTP ${res.status}: ${errText.slice(0, 200)}`);
+  }
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows : [];
 }

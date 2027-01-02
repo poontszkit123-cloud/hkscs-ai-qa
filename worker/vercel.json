@@ -29,7 +29,10 @@
     { "source": "/index.html", "destination": "/api/page" },
     { "source": "/embed.js", "destination": "/api/embed" },
     { "source": "/admin", "destination": "/api/admin/page" },
-    { "source": "/admin/", "destination": "/api/admin/page" }
+    { "source": "/admin/", "destination": "/api/admin/page" },
+    { "source": "/api/admin/audit", "destination": "/api/admin/auth?op=audit" },
+    { "source": "/api/admin/revoke-all", "destination": "/api/admin/auth?op=revoke-all" },
+    { "source": "/api/admin/enter-staff", "destination": "/api/admin/auth?op=enter-staff" }
   ],
   "crons": [
     {
